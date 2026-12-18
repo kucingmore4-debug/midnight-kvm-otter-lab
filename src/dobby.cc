@@ -91,7 +91,7 @@ void dobby_retire_entry(Interceptor::Entry *entry) {
     return;
   // Quarantine bounds reuse while stale origin pointers may still run.
   g_retired_entries.push_back(entry);
-  while (g_retired_entries.size() > 128) {
+  while (g_retired_entries.size() > 1024) {
     auto *oldest = g_retired_entries[0];
     g_retired_entries.erase(g_retired_entries.begin());
     dobby_release_entry(oldest);

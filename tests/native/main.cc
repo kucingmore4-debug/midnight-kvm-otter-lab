@@ -1008,7 +1008,7 @@ static bool case_soak_hook_destroy() {
   if (iterations <= 0)
     iterations = 10000;
   // Warm up allocator pages and malloc arenas before measuring growth.
-  for (int i = 0; i < 300; i++) {
+  for (int i = 0; i < 1200; i++) {
     CHECK(DobbyHook((void *)g_add, (void *)fake_add, (void **)&orig_add) == 0, "soak warmup hook %d", i);
     CHECK(DobbyDestroy((void *)g_add) == 0, "soak warmup destroy %d", i);
   }

@@ -12,7 +12,7 @@
   patched prologue is best-effort. Live patching gates new entrants and
   drains briefly, but a thread preempted inside the patch window for longer
   than the drain can fall into the overwritten tail. Quiesce callers when
-  possible. Destroyed entries are quarantined (128) before their blocks are
+  possible. Destroyed entries are quarantined (1024) before their blocks are
   recycled, so stale origin pointers remain valid only within that bound.
 - On x86_64, live patching installs a temporary int3 gate and a SIGTRAP
   handler that chains to the previous handler for unrelated traps. A

@@ -17,7 +17,7 @@
 
 static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_size, bool live, bool thumb);
 
-// Let threads in patch window exit; not a guarantee. 5 ms balances
+// Let threads in patch window exit; not a guarantee. 10 ms balances
 // stress robustness against hook latency; unpublished buffers skip this.
 static void drain_window() {
   // Single-threaded patching needs no drain; this keeps soak/corpus fast.
@@ -38,7 +38,7 @@ static void drain_window() {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     int64_t elapsed_us = (int64_t)(now.tv_sec - start.tv_sec) * 1000000 + (now.tv_nsec - start.tv_nsec) / 1000;
-    if (elapsed_us >= 5000)
+    if (elapsed_us >= 10000)
       break;
     struct timespec pause_ts = {0, 100000};
     nanosleep(&pause_ts, nullptr);
