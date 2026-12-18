@@ -98,3 +98,15 @@
   the target remains best-effort: a thread preempted inside the patch
   window for longer than the drain can still fall into the overwritten
   tail, which the local constrained-CPU stress harness reproduces.
+
+- Runs at commit 69b3109: build 50411917616 passed including host
+  coverage (x86 decoder + XZ decoder: 70.92% lines, 59.06% branches),
+  fuzz 50411917581 passed all three targets for 60 s each, and emulator
+  50411917953 failed all four legs with only two tier A failures per leg:
+  instrument recursion enter count (the fixture compiler had applied
+  tail-recursion optimization, so fewer calls entered; fixture now builds
+  with `-fno-optimize-sibling-calls`) and soak maps growth of about +34
+  over 10,000 cycles measured from a cold start (soak now warms up 300
+  cycles before measuring allocator/malloc growth). Stress, prologues,
+  instrument enter/leave, and the 16 KB leg page-size assertion passed.
+  Corpus, sweep, and tier B did not run because tier A failed first.

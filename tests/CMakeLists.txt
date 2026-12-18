@@ -6,6 +6,7 @@ add_executable(dobby_tests native/main.cc)
 add_executable(dobby_corpus corpus/main.cc)
 add_library(tierb SHARED tier_b/native.cc)
 
+target_compile_options(fixture PRIVATE -fno-optimize-sibling-calls)
 target_compile_definitions(fixture_importer_a PRIVATE FIXTURE_CALL_NAME=fixture_call_dep_a)
 target_compile_definitions(fixture_importer_b PRIVATE FIXTURE_CALL_NAME=fixture_call_dep_b)
 target_link_libraries(fixture_importer_a PRIVATE fixture_dep)

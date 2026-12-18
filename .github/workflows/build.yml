@@ -38,7 +38,7 @@ jobs:
           cov=$(command -v llvm-cov || ls /usr/lib/llvm*/bin/llvm-cov | sort -V | tail -1)
           "$profdata" merge -sparse build-coverage/host.profraw -o build-coverage/host.profdata
           "$cov" report ./build-coverage/host_tests -instr-profile=build-coverage/host.profdata \
-            src/arch/x86/x86_insn_decode.c src/platform/xz_decoder.cc | tee build-coverage/coverage.txt
+            src/arch/x86/x86_insn_decode.c src/platform/xz_decoder.cc src/plt/packed_reloc.h | tee build-coverage/coverage.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

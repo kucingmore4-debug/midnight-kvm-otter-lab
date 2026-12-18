@@ -2,6 +2,7 @@
 #include "base/tinystl/unordered_map.h"
 #include "base/tinystl/vector.h"
 #include "platform/xz_decoder.h"
+#include "plt/packed_reloc.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -66,6 +67,9 @@ static void test_decoder() {
       bounded = false;
   }
   CHECK(bounded, "decoder fuzz length bound");
+  const uint8_t overlong[16] = {0x66, 0x2e, 0x2e, 0x2e, 0x2e, 0x2e, 0x2e, 0x2e,
+                                0x2e, 0x2e, 0x2e, 0x2e, 0x2e, 0x6b, 0x66, 0x2e};
+  CHECK(decode_len(overlong) == 0, "decoder overlong rejected");
 }
 
 static void test_tinystl() {
@@ -121,10 +125,31 @@ static void test_xz() {
   free(out);
 }
 
+static void collect_reloc(void *ctx, const plt_packed::Reloc &reloc) {
+  auto *out = (plt_packed::Reloc *)ctx;
+  out[0] = out[1];
+  out[1] = reloc;
+}
+
+static void test_packed() {
+  const uint8_t blob[] = {'A', 'P', 'S', '2', 2, 0x80, 0x20, 2, 0x0f, 8, 0xa3, 0x02, 0x7c};
+  plt_packed::Reloc relocs[2] = {};
+  bool ok = plt_packed::decode(blob, sizeof(blob), collect_reloc, relocs);
+  CHECK(ok && relocs[0].offset == 0x1008 && relocs[1].offset == 0x1010, "packed offsets");
+  CHECK(relocs[0].info == 0x123 && relocs[1].info == 0x123, "packed info");
+  CHECK(relocs[0].addend == -4 && relocs[1].addend == -8, "packed addends");
+  uint8_t corrupt[sizeof(blob)];
+  memcpy(corrupt, blob, sizeof(blob));
+  corrupt[0] = 'X';
+  CHECK(!plt_packed::decode(corrupt, sizeof(corrupt), collect_reloc, relocs), "packed bad magic");
+  CHECK(!plt_packed::decode(blob, 6, collect_reloc, relocs), "packed truncated");
+}
+
 int main() {
   test_decoder();
   test_tinystl();
   test_xz();
+  test_packed();
   printf("host_tests failures=%d\n", failures);
   return failures ? 1 : 0;
 }

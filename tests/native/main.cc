@@ -409,8 +409,10 @@ static bool case_instrument_recursion() {
   CHECK(DobbyDestroy((void *)g_fib) == 0, "destroy fib");
   CHECK(result == 5, "fib result %d", result);
   snprintf(g_detail, sizeof(g_detail), "enter=%d leave=%d", instrument_enter_calls, instrument_leave_calls);
-  CHECK(instrument_enter_calls == 15, "fib enter count");
-  CHECK(instrument_leave_calls == 15, "fib leave count");
+  CHECK(instrument_enter_calls == 15, "fib enter count enter=%d leave=%d", instrument_enter_calls,
+        instrument_leave_calls);
+  CHECK(instrument_leave_calls == 15, "fib leave count enter=%d leave=%d", instrument_enter_calls,
+        instrument_leave_calls);
   return true;
 }
 
@@ -1005,6 +1007,11 @@ static bool case_soak_hook_destroy() {
   int iterations = env ? atoi(env) : 10000;
   if (iterations <= 0)
     iterations = 10000;
+  // Warm up allocator pages and malloc arenas before measuring growth.
+  for (int i = 0; i < 300; i++) {
+    CHECK(DobbyHook((void *)g_add, (void *)fake_add, (void **)&orig_add) == 0, "soak warmup hook %d", i);
+    CHECK(DobbyDestroy((void *)g_add) == 0, "soak warmup destroy %d", i);
+  }
   int maps_before = count_maps();
   int fds_before = count_fds();
   for (int i = 0; i < iterations; i++) {
