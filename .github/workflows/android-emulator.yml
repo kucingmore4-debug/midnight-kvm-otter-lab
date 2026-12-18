@@ -1,14 +1,53 @@
 name: Android Emulator (KVM)
 
 on:
+  push:
+    branches: [main, improve-dobby]
+  pull_request:
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: Run API 30,31,33,34,35,36,37 instead of 30,34,36
+        type: boolean
+        default: false
+  schedule:
+    - cron: "17 3 * * *"
 
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api-level: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[30,31,33,34,35,36,37]' || '[30,34,36]') }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Cache NDK r28c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r28c
+          key: ndk-r28c-linux
+
+      - name: Download NDK r28c
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip
+          rm ndk.zip
+
+      - name: Build x86_64 library and tests
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/android-ndk-r28c/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=x86_64 \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDOBBY_BUILD_TESTS=ON
+          cmake --build build -j4
+          python3 scripts/check_elf.py build/libdobby.so
 
       - name: Enable KVM
         run: |
@@ -16,13 +55,20 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Boot Android emulator
+      - name: Run tier A tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          api-level: ${{ matrix.api-level }}
           target: google_apis
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: adb devices && adb shell getprop ro.build.version.release && adb shell getprop ro.product.model
+          script: bash tests/run_tier_a.sh build tier-a-results
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tier-a-api-${{ matrix.api-level }}
+          path: tier-a-results
+          if-no-files-found: ignore

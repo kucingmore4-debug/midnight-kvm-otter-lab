@@ -1,0 +1,76 @@
+name: Build and host tests
+
+on:
+  push:
+    branches: [main, improve-dobby]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  header-freeze:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify frozen public headers
+        run: |
+          echo "fb344be2eba595e70e06f29f1096806871f8416d5182b3e47ea08e82ebea01f1  include/dobby.h" | sha256sum -c -
+          echo "5787139a95e1149b2109430c404d10154ef77881e53f19c1514f6fd4f1d5692f  include/patch.h" | sha256sum -c -
+
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build host tests with sanitizers
+        run: |
+          cmake -S tests/host -B build-host -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-host -j4
+      - name: Run host tests
+        run: ./build-host/host_tests
+
+  android-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
+        build_type: [Release, Debug]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache NDK r28c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r28c
+          key: ndk-r28c-linux
+      - name: Download NDK r28c
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip
+          rm ndk.zip
+      - name: Build library and tests
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/android-ndk-r28c/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=${{ matrix.abi }} \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DDOBBY_BUILD_TESTS=ON
+          cmake --build build -j4
+      - name: Check ELF exports and alignment
+        run: python3 scripts/check_elf.py build/libdobby.so
+      - name: Record sizes
+        run: ls -lh build/libdobby.so build/libdobby.a build/tests/dobby_tests
+      - uses: actions/upload-artifact@v4
+        if: matrix.build_type == 'Release'
+        with:
+          name: dobby-${{ matrix.abi }}-release
+          path: |
+            build/libdobby.so
+            build/libdobby.a
+            build/tests/dobby_tests
+            build/tests/libfixture*.so
+          if-no-files-found: error
