@@ -1,0 +1,59 @@
+name: Fuzz
+
+on:
+  push:
+    branches: [main, improve-dobby]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: Seconds per target
+        type: string
+        default: "60"
+  schedule:
+    - cron: "41 2 * * *"
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: x86, target: 1, corpus: corpus_x86, sources: "src/arch/x86/x86_insn_decode.c"}
+          - {name: xz, target: 2, corpus: corpus_xz, sources: "src/platform/xz_decoder.cc"}
+          - {name: packed, target: 3, corpus: corpus_packed, sources: ""}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build fuzz target
+        run: |
+          flags="-g -O1 -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -DDOBBY_LOGGING_DISABLE -Isrc -Iinclude"
+          clang++ -std=c++17 $flags -DFUZZ_TARGET=${{ matrix.target }} -c tests/fuzz/fuzz.cc -o fuzz_main.o
+          objects="fuzz_main.o"
+          for src in ${{ matrix.sources }}; do
+            obj=$(basename "$src").o
+            case "$src" in
+              *.c) clang -std=c17 $flags -c "$src" -o "$obj" ;;
+              *) clang++ -std=c++17 $flags -c "$src" -o "$obj" ;;
+            esac
+            objects="$objects $obj"
+          done
+          clang++ -fsanitize=fuzzer,address,undefined $objects -o fuzz_${{ matrix.name }}
+      - name: Run fuzz target
+        run: |
+          seconds="${{ inputs.seconds }}"
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            seconds=1800
+          elif [ -z "$seconds" ]; then
+            seconds=60
+          fi
+          mkdir -p corpus-out
+          ./fuzz_${{ matrix.name }} -max_total_time="$seconds" -timeout=10 \
+            -artifact_prefix=corpus-out/ corpus-out tests/fuzz/${{ matrix.corpus }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fuzz-${{ matrix.name }}-corpus
+          path: corpus-out
+          if-no-files-found: ignore

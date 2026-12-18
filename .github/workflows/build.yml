@@ -28,6 +28,21 @@ jobs:
           cmake --build build-host -j4
       - name: Run host tests
         run: ./build-host/host_tests
+      - name: Host coverage report
+        run: |
+          cmake -S tests/host -B build-coverage -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DDOBBY_COVERAGE=ON
+          cmake --build build-coverage -j4
+          LLVM_PROFILE_FILE=build-coverage/host.profraw ./build-coverage/host_tests
+          llvm-profdata merge -sparse build-coverage/host.profraw -o build-coverage/host.profdata
+          llvm-cov report ./build-coverage/host_tests -instr-profile=build-coverage/host.profdata \
+            src/arch/x86/x86_insn_decode.c src/platform/xz_decoder.cc | tee build-coverage/coverage.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: host-coverage
+          path: build-coverage/coverage.txt
+          if-no-files-found: ignore
 
   android-build:
     runs-on: ubuntu-latest
