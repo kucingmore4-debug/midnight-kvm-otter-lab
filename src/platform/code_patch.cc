@@ -13,6 +13,11 @@
 #include <pthread.h>
 #include <signal.h>
 #include <ucontext.h>
+#include <errno.h>
+#include <sys/ptrace.h>
+#include <sys/user.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #endif
 
 static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_size, bool live, bool thumb);
@@ -79,6 +84,74 @@ static void trap_gate_handler(int sig, siginfo_t *info, void *uc) {
   action.sa_handler = SIG_DFL;
   sigaction(SIGTRAP, &action, nullptr);
   raise(SIGTRAP);
+}
+
+
+// Suspend every other thread and patch only when none is inside the patch
+// window. Retrying avoids restarting a thread mid-prologue, which would
+// duplicate prefix side effects. Returns false to fall back to trap gate.
+static bool patch_with_threads_suspended(uint8_t *addr, const uint8_t *buf, uint32_t size) {
+  for (int attempt = 0; attempt < 200; attempt++) {
+    int tids[1024];
+    int count = 0;
+    bool stable = false;
+    while (!stable) {
+      DIR *dir = opendir("/proc/self/task");
+      if (!dir)
+        return false;
+      stable = true;
+      struct dirent *entry;
+      while ((entry = readdir(dir)) != nullptr) {
+        int tid = atoi(entry->d_name);
+        if (tid <= 0 || tid == (int)gettid())
+          continue;
+        bool known = false;
+        for (int i = 0; i < count; i++)
+          known = known || tids[i] == tid;
+        if (known)
+          continue;
+        if (count >= 1024) {
+          closedir(dir);
+          for (int i = 0; i < count; i++)
+            ptrace(PTRACE_DETACH, tids[i], nullptr, nullptr);
+          return false;
+        }
+        if (ptrace(PTRACE_ATTACH, tid, nullptr, nullptr) != 0) {
+          if (errno == ESRCH)
+            continue;
+          closedir(dir);
+          for (int i = 0; i < count; i++)
+            ptrace(PTRACE_DETACH, tids[i], nullptr, nullptr);
+          return false;
+        }
+        int status = 0;
+        while (waitpid(tid, &status, __WALL) < 0 && errno == EINTR) {
+        }
+        tids[count++] = tid;
+        stable = false;
+      }
+      closedir(dir);
+    }
+    bool inside = false;
+    for (int i = 0; i < count && !inside; i++) {
+      struct user_regs_struct regs;
+      if (ptrace(PTRACE_GETREGS, tids[i], nullptr, &regs) != 0)
+        continue;
+      uintptr_t rip = (uintptr_t)regs.rip;
+      inside = rip >= (uintptr_t)addr && rip < (uintptr_t)addr + size;
+    }
+    if (!inside) {
+      memcpy(addr, buf, size);
+      __sync_synchronize();
+    }
+    for (int i = 0; i < count; i++)
+      ptrace(PTRACE_DETACH, tids[i], nullptr, nullptr);
+    if (!inside)
+      return true;
+    struct timespec pause_ts = {0, 1000000};
+    nanosleep(&pause_ts, nullptr);
+  }
+  return false;
 }
 
 static void install_trap_gate() {
@@ -285,6 +358,10 @@ static void write_live(uint8_t *addr, const uint8_t *buf, uint32_t size, bool th
   }
   if (size >= 2) {
     pthread_mutex_lock(&g_live_patch_mutex);
+    if (patch_with_threads_suspended(addr, buf, size)) {
+      pthread_mutex_unlock(&g_live_patch_mutex);
+      return;
+    }
     pthread_once(&g_trap_once, install_trap_gate);
     g_trap_gate_done = 0;
     __atomic_store_n(&g_trap_gate_addr, (uintptr_t)addr, __ATOMIC_SEQ_CST);
