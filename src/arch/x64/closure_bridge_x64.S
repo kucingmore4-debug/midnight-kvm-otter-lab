@@ -7,7 +7,7 @@
     .type closure_bridge_asm, @function
 closure_bridge_asm:
     pushfq
-    sub rsp, 424
+    sub rsp, 440
     mov [rsp + 0], rax
     mov [rsp + 8], rbx
     mov [rsp + 16], rcx
@@ -40,15 +40,15 @@ closure_bridge_asm:
     movups [rsp + 384], xmm14
     movups [rsp + 400], xmm15
     stmxcsr [rsp + 416]
-    lea rax, [rsp + 440]
+    lea rax, [rsp + 456]
     mov [rsp + 40], rax
-    mov rax, [rsp + 440]
+    mov rax, [rsp + 456]
     mov [rsp + 144], rax
-    mov rax, [rsp + 424]
+    mov rax, [rsp + 432]
     mov [rsp + 136], rax
     mov rax, [rsp]
     mov rdi, rsp
-    mov rsi, [rsp + 144]
+    mov rsi, [rsp + 448]
     mov rax, rsp
     and rax, 0xf
     jz .Laligned
@@ -60,13 +60,17 @@ closure_bridge_asm:
     call common_closure_bridge_handler@PLT
 .Ldone:
     mov rax, [rsp + 144]
-    mov [rsp + 440], rax
+    mov [rsp + 456], rax
     mov rax, [rsp + 128]
-    mov [rsp + 432], rax
+    mov [rsp + 448], rax
+    cmp dword ptr [rsp + 420], 0
+    je .Lenter_slots
+    mov [rsp + 456], rax
+.Lenter_slots:
     mov eax, [rsp + 416]
     and eax, 0xffff
-    mov [rsp + 420], eax
-    ldmxcsr [rsp + 420]
+    mov [rsp + 428], eax
+    ldmxcsr [rsp + 428]
     movups xmm0, [rsp + 160]
     movups xmm1, [rsp + 176]
     movups xmm2, [rsp + 192]
@@ -101,7 +105,12 @@ closure_bridge_asm:
     push rax
     popfq
     mov rax, [rsp]
-    lea rsp, [rsp + 432]
+    cmp dword ptr [rsp + 420], 0
+    je .Lenter_exit
+    lea rsp, [rsp + 456]
+    ret
+.Lenter_exit:
+    lea rsp, [rsp + 448]
     ret
     .size closure_bridge_asm, . - closure_bridge_asm
 

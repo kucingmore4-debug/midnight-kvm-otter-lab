@@ -10,10 +10,10 @@ closure_trampoline_asm:
     ldr x17, .Lclosure_tramp_entry_addr
     str x17, [sp, #0]
     ldr x17, .Lclosure_bridge_addr
-    blr x17
-    nop
-    add sp, sp, #(2 * 8)
     br x17
+    nop
+    nop
+    nop
 .Lclosure_tramp_entry_addr:
     .quad 0
 .Lclosure_bridge_addr:

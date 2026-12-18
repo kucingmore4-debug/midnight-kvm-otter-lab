@@ -5,6 +5,7 @@
 #include <sys/types.h>
 
 #include "base/logging.h"
+#include "base/tinystl/vector.h"
 
 #if !defined(ALIGN_FLOOR)
 #define ALIGN_FLOOR(address, range) ((uintptr_t)address & ~((uintptr_t)range - 1))
@@ -26,12 +27,12 @@ struct simple_linear_allocator_t {
   uint32_t builtin_alignment = 8;
 
 private:
-  struct FreeNode {
-    FreeNode *next;
+  // Metadata stays on the heap: code pages are read-only executable.
+  struct FreeRange {
+    uint8_t *ptr;
     uint32_t size;
-    uint32_t reserved;
   };
-  FreeNode *free_head = nullptr;
+  stl::vector<FreeRange> free_ranges;
 
   static uint32_t round_size(uint32_t in_size, uint32_t alignment) {
     uint32_t unit = alignment > 16 ? alignment : 16;
@@ -52,7 +53,7 @@ public:
     capacity = in_capacity;
     builtin_alignment = in_alignment ? in_alignment : 1;
     size = 0;
-    free_head = nullptr;
+    free_ranges.clear();
   }
 
   bool contains(const void *ptr) const {
@@ -70,20 +71,19 @@ public:
     uint32_t rounded = round_size(in_size, alignment);
     if (!rounded)
       return nullptr;
-    for (FreeNode **link = &free_head; *link; link = &(*link)->next) {
-      FreeNode *node = *link;
-      if ((uintptr_t)node & (alignment - 1))
+    for (size_t i = 0; i < free_ranges.size(); i++) {
+      auto range = free_ranges[i];
+      uintptr_t aligned = ALIGN_CEIL((uintptr_t)range.ptr, alignment);
+      uint32_t gap = (uint32_t)(aligned - (uintptr_t)range.ptr);
+      if (range.size < gap || range.size - gap < rounded)
         continue;
-      if (node->size < rounded)
-        continue;
-      *link = node->next;
-      if (node->size >= rounded + 32) {
-        auto *rest = (FreeNode *)((uint8_t *)node + rounded);
-        rest->size = node->size - rounded;
-        rest->next = free_head;
-        free_head = rest;
-      }
-      return (uint8_t *)node;
+      free_ranges.erase(free_ranges.begin() + i);
+      if (gap >= 16)
+        free_ranges.push_back({range.ptr, gap});
+      uint32_t rest = range.size - gap - rounded;
+      if (rest >= 16)
+        free_ranges.push_back({(uint8_t *)aligned + rounded, rest});
+      return (uint8_t *)aligned;
     }
     uintptr_t cursor_addr = (uintptr_t)cursor();
     uint32_t gap_size = (uint32_t)(ALIGN_CEIL(cursor_addr, alignment) - cursor_addr);
@@ -101,10 +101,18 @@ public:
     uint32_t rounded = round_size(in_size ? in_size : 16, builtin_alignment);
     if (!rounded || rounded > capacity - (uint32_t)(buf - buffer))
       return;
-    auto *node = (FreeNode *)buf;
-    node->size = rounded;
-    node->next = free_head;
-    free_head = node;
+    for (auto &range : free_ranges) {
+      if (range.ptr + range.size == buf) {
+        range.size += rounded;
+        return;
+      }
+      if (buf + rounded == range.ptr) {
+        range.ptr = buf;
+        range.size += rounded;
+        return;
+      }
+    }
+    free_ranges.push_back({buf, rounded});
   }
 
   void skip_to(uint8_t *target) {

@@ -89,8 +89,12 @@ closure_bridge_asm:
     ldp x26, x27, [sp, #232]
     ldp x28, x29, [sp, #248]
     ldr x30, [sp, #264]
-    add sp, sp, #832
-    ret
+    ldr x17, [sp, #160]
+    str x17, [sp, #832]
+    ldr x17, [sp, #8]
+    add sp, x17, #16
+    ldr x17, [sp, #-16]
+    br x17
     .globl closure_bridge_asm_end
     .hidden closure_bridge_asm_end
 closure_bridge_asm_end:

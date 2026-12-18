@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18)
 if(NOT DEFINED ANDROID_STL)
   set(ANDROID_STL system)
 endif()
-project(dobby C CXX)
+project(dobby VERSION 0.1.0 LANGUAGES C CXX)
 
 if(NOT ANDROID)
   message(FATAL_ERROR "dobby-android hanya mendukung Android")
@@ -12,6 +12,7 @@ if(DEFINED ANDROID_PLATFORM_LEVEL AND ANDROID_PLATFORM_LEVEL LESS 21)
 endif()
 
 enable_language(ASM)
+include(GNUInstallDirs)
 
 option(DOBBY_DEBUG "Aktifkan logging debug" OFF)
 option(DOBBY_BUILD_TESTS "Bangun tests" OFF)
@@ -78,11 +79,15 @@ endif()
 
 add_library(dobby SHARED ${DOBBY_SOURCES})
 add_library(dobby_static STATIC ${DOBBY_SOURCES})
+add_library(Dobby::dobby ALIAS dobby)
+add_library(Dobby::dobby_static ALIAS dobby_static)
 set_target_properties(dobby_static PROPERTIES OUTPUT_NAME dobby)
 
 foreach(target dobby dobby_static)
-  target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
-                                   PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_include_directories(${target}
+    PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+           $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
   target_compile_options(${target} PRIVATE
     -fvisibility=hidden
     -fPIC
@@ -90,6 +95,9 @@ foreach(target dobby dobby_static)
     -fno-rtti
     -ffunction-sections
     -fdata-sections
+    -Wall
+    -Wno-unused-parameter
+    -fstack-protector-strong
   )
   if(ANDROID_ABI STREQUAL "arm64-v8a")
     target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:C,CXX>:-mbranch-protection=standard>)
@@ -107,9 +115,16 @@ endforeach()
 
 target_link_options(dobby PRIVATE
   -Wl,-z,max-page-size=16384
+  -Wl,-z,relro
+  -Wl,-z,now
+  -Wl,-z,noexecstack
   -Wl,--gc-sections
   -Wl,--exclude-libs,ALL
+  -Wl,--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cmake/dobby.version
 )
+set_target_properties(dobby PROPERTIES
+  VERSION ${PROJECT_VERSION}
+  SOVERSION ${PROJECT_VERSION_MAJOR})
 if(ANDROID_ABI STREQUAL "arm64-v8a" OR ANDROID_ABI STREQUAL "x86_64")
   target_link_options(dobby PRIVATE -Wl,-z,common-page-size=16384)
 endif()
@@ -117,3 +132,25 @@ endif()
 if(DOBBY_BUILD_TESTS AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt)
   add_subdirectory(tests)
 endif()
+
+include(CMakePackageConfigHelpers)
+install(TARGETS dobby dobby_static EXPORT DobbyTargets
+  LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+  ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(DIRECTORY include/ DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT DobbyTargets
+  FILE DobbyTargets.cmake
+  NAMESPACE Dobby::
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Dobby)
+configure_package_config_file(
+  ${CMAKE_CURRENT_SOURCE_DIR}/cmake/DobbyConfig.cmake.in
+  ${CMAKE_CURRENT_BINARY_DIR}/DobbyConfig.cmake
+  INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Dobby)
+write_basic_package_version_file(
+  ${CMAKE_CURRENT_BINARY_DIR}/DobbyConfigVersion.cmake
+  VERSION ${PROJECT_VERSION}
+  COMPATIBILITY SameMajorVersion)
+install(FILES
+  ${CMAKE_CURRENT_BINARY_DIR}/DobbyConfig.cmake
+  ${CMAKE_CURRENT_BINARY_DIR}/DobbyConfigVersion.cmake
+  DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/Dobby)

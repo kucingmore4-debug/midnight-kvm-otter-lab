@@ -54,3 +54,29 @@
   of a skipped prefix. Symbol corpus + hook/instrument sweep tooling and a
   16 KB page-size emulator leg (API 36 `google_apis_ps16k`, API 37 in the
   full matrix) were added; re-verification pending CI.
+
+- Emulator run 50410173862 (commit d45bc54) failed on all four legs
+  (API 30/34/36 and API 36 16 KB); build run 50410173935 passed. Tier A
+  artifacts for API 30/34 showed the same nine crashes: hook
+  instrument-conflict and prologues, five instrument cases, soak, and
+  stress. A local Linux x86_64 build of the same sources reproduced the
+  instrument and soak crashes and isolated three root causes:
+  - The x86_64 closure bridge passed the caller return address instead of
+    the closure trampoline pointer to the common handler, and its frame
+    offsets ignored the `pushfq` slot. It also used the `is_leave` field
+    as MXCSR scratch, which made the enter bridge jump straight to the
+    leave trampoline and skip the relocated code, and the leave exit left
+    the dummy return slot on the stack (rsp off by 8).
+  - Allocator free-list metadata was stored inside the freed block, but
+    code pages are read-only executable, so freeing a trampoline or
+    relocated block segfaulted once quarantine recycling started. Free
+    ranges are now tracked in heap metadata with coalescing.
+  - The arm64 closure bridge returned through `lr` instead of branching
+    to the next hop, so instrumented code could not run correctly; the
+    trampoline now branches to the bridge and the bridge branches to the
+    next hop with the original stack pointer restored.
+  After these fixes the local x86_64 harness passes hook, instrument
+  enter/leave, RIP-relative hook, and 20,000 hook/destroy cycles.
+  Emulator re-verification is pending the next CI run; corpus/sweep and
+  16 KB results from run 50410173862 are not valid evidence because tier A
+  failed first.

@@ -1,0 +1,27 @@
+{
+  global:
+    DobbyCodePatch;
+    DobbyDestroy;
+    DobbyHook;
+    DobbyImportTableReplace;
+    DobbyImportTableRestore;
+    DobbyInstrument;
+    DobbySymbolResolver;
+    dobby_register_alloc_near_code_callback;
+    dobby_set_near_trampoline;
+    dobby_set_options;
+    isValidPointer;
+    moduleBase;
+    moduleSize;
+    patchBool;
+    patchDouble;
+    patchFloat;
+    patchInt;
+    patchLong;
+    patchPtr;
+    patchVoid;
+    readMemory;
+    writeMemory;
+  local:
+    *;
+};
