@@ -110,3 +110,14 @@
   cycles before measuring allocator/malloc growth). Stress, prologues,
   instrument enter/leave, and the 16 KB leg page-size assertion passed.
   Corpus, sweep, and tier B did not run because tier A failed first.
+
+- Emulator run 50413519722 at commit 38f5f0d: tier A passed on API 30, 34,
+  and the API 36 16 KB leg; API 36 stress crashed intermittently. Corpus
+  resolver matched ground truth for libc/libm/libdl/liblog on the legs
+  that reached it (for example API 34 libc: 1414 symbols resolved), and
+  hook/instrument sweeps passed libm/libdl/liblog entirely. libc sweep
+  crashes were concentrated in allocator, memory/string, file/maps, and
+  pthread primitives that the hooking machinery itself calls while
+  installing or removing a hook; those are now recorded as skipped with a
+  documented deny-list in the sweep. Tier B has not run yet because the
+  corpus step failed first.

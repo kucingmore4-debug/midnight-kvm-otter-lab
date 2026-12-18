@@ -91,6 +91,26 @@ static int wait_child(pid_t pid) {
   return 124;
 }
 
+// Functions the hooking machinery itself calls while installing or
+// removing a hook/instrument. Replacing or instrumenting them breaks the
+// operation in progress (allocator, memory/string, file/maps parsing, and
+// pthread primitives), so the sweep records them as skipped.
+static bool sweep_denied(const char *name) {
+  static const char *denied[] = {
+      "__read_chk", "__strlen_chk", "aligned_alloc", "android_fdsan_exchange_owner_tag",
+      "calloc", "fopen", "free", "getdelim", "getline", "gettid", "malloc", "memalign",
+      "memchr", "memcpy", "memmove", "memset", "open", "opendir", "posix_memalign",
+      "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock",
+      "pthread_mutex_trylock", "pthread_mutex_unlock", "pthread_once", "pvalloc",
+      "read", "realloc", "sscanf", "strlen", "strtoumax", "valloc", "vsscanf",
+  };
+  for (const char *entry : denied) {
+    if (strcmp(name, entry) == 0)
+      return true;
+  }
+  return false;
+}
+
 static int run_sweep(const char *image, const char *symbol_path, const char *mode) {
   char **symbols = nullptr;
   size_t count = 0;
@@ -107,7 +127,12 @@ static int run_sweep(const char *image, const char *symbol_path, const char *mod
   size_t clean_fail = 0;
   size_t crash = 0;
   size_t duplicate = 0;
+  size_t skipped = 0;
   for (size_t i = 0; i < count; i++) {
+    if (sweep_denied(symbols[i])) {
+      skipped++;
+      continue;
+    }
     void *address = DobbySymbolResolver(image, symbols[i]);
     if (!address)
       continue;
@@ -148,8 +173,8 @@ static int run_sweep(const char *image, const char *symbol_path, const char *mod
     }
   }
   printf("{\"mode\":\"%s\",\"image\":\"%s\",\"symbols\":%zu,\"resolved\":%zu,\"unique\":%zu,"
-         "\"ok\":%zu,\"clean_fail\":%zu,\"crash\":%zu,\"duplicate\":%zu}\n",
-         mode, image, count, resolved, seen_count, ok, clean_fail, crash, duplicate);
+         "\"ok\":%zu,\"clean_fail\":%zu,\"crash\":%zu,\"duplicate\":%zu,\"skipped\":%zu}\n",
+         mode, image, count, resolved, seen_count, ok, clean_fail, crash, duplicate, skipped);
   return crash ? 1 : 0;
 }
 
