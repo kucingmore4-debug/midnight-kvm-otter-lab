@@ -1,6 +1,7 @@
 #include "base/common.h"
 #include "memory/NearMemoryAllocator.h"
 #include "routing/Interceptor.h"
+#include "routing/InterceptRouting.h"
 #include "routing/NearBranchTrampoline.h"
 
 #include <pthread.h>
@@ -47,6 +48,56 @@ void dobby_allocator_unlock() {
   pthread_mutex_unlock(&allocator_mutex);
 }
 
+static Interceptor::Entry *g_relocation_owner = nullptr;
+static stl::vector<Interceptor::Entry *> g_retired_entries;
+
+void dobby_set_relocation_owner(Interceptor::Entry *entry) {
+  g_relocation_owner = entry;
+}
+
+void dobby_track_near_block(MemBlock block) {
+  if (g_relocation_owner && block.addr())
+    g_relocation_owner->extra_near_blocks.push_back(block);
+}
+
+void dobby_release_entry(Interceptor::Entry *entry) {
+  if (!entry)
+    return;
+  if (entry->routing) {
+    entry->routing->ReleaseResources();
+    delete entry->routing;
+    entry->routing = nullptr;
+  }
+  for (auto block : entry->extra_near_blocks)
+    gNearMemoryAllocator.freeNearBlock(block, true);
+  entry->extra_near_blocks.clear();
+  if (entry->relocated.addr()) {
+    MemBlock relocated = entry->relocated;
+#if defined(__arm__)
+    relocated.reset(relocated.addr() & ~(addr_t)1, relocated.size);
+#endif
+    gMemoryAllocator.freeMemBlock(relocated, true);
+    entry->relocated.reset(0, 0);
+  }
+  if (entry->origin_code_) {
+    operator delete(entry->origin_code_);
+    entry->origin_code_ = nullptr;
+  }
+  delete entry;
+}
+
+void dobby_retire_entry(Interceptor::Entry *entry) {
+  if (!entry)
+    return;
+  // Quarantine bounds reuse while stale origin pointers may still run.
+  g_retired_entries.push_back(entry);
+  while (g_retired_entries.size() > 128) {
+    auto *oldest = g_retired_entries[0];
+    g_retired_entries.erase(g_retired_entries.begin());
+    dobby_release_entry(oldest);
+  }
+}
+
 PUBLIC int DobbyDestroy(void *address) {
   __FUNC_CALL_TRACE__();
   if (!address) {
@@ -61,8 +112,9 @@ PUBLIC int DobbyDestroy(void *address) {
   if (!entry)
     return -1;
   gInterceptor.remove(target);
-  entry->restore_orig_code();
-  return 0;
+  int ret = entry->restore_orig_code();
+  dobby_retire_entry(entry);
+  return ret;
 }
 
 PUBLIC void dobby_set_near_trampoline(bool enable) {

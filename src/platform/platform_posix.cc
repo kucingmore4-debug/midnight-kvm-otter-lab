@@ -22,7 +22,13 @@ static int GetProtectionFromMemoryPermission(MemoryPermission access) {
 }
 
 int OSMemory::PageSize() {
-  return static_cast<int>(sysconf(_SC_PAGESIZE));
+  static int size = [] {
+    long value = sysconf(_SC_PAGESIZE);
+    if (value < 4096 || (value & (value - 1)) != 0)
+      return 4096;
+    return (int)value;
+  }();
+  return size;
 }
 
 void *OSMemory::Allocate(size_t size, MemoryPermission access) {
@@ -33,7 +39,11 @@ void *OSMemory::Allocate(size_t size, MemoryPermission access, void *fixed_addre
   int prot = GetProtectionFromMemoryPermission(access);
   int flags = MAP_PRIVATE | MAP_ANONYMOUS;
   if (fixed_address != nullptr) {
-    flags = flags | MAP_FIXED;
+#if defined(MAP_FIXED_NOREPLACE)
+    flags = flags | MAP_FIXED_NOREPLACE;
+#else
+    flags = flags | 0x100000; // Linux MAP_FIXED_NOREPLACE; never clobber a mapping.
+#endif
   }
   void *result = mmap(fixed_address, size, prot, flags, kMmapFd, kMmapFdOffset);
   if (result == MAP_FAILED)
@@ -42,20 +52,18 @@ void *OSMemory::Allocate(size_t size, MemoryPermission access, void *fixed_addre
 }
 
 bool OSMemory::Free(void *address, size_t size) {
-  DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % PageSize());
-  DCHECK_EQ(0, size % PageSize());
+  if (!address || size == 0 || reinterpret_cast<uintptr_t>(address) % PageSize() || size % PageSize())
+    return false;
   return munmap(address, size) == 0;
 }
 
 bool OSMemory::Release(void *address, size_t size) {
-  DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % PageSize());
-  DCHECK_EQ(0, size % PageSize());
-  return munmap(address, size) == 0;
+  return Free(address, size);
 }
 
 bool OSMemory::SetPermission(void *address, size_t size, MemoryPermission access) {
-  DCHECK_EQ(0, reinterpret_cast<uintptr_t>(address) % PageSize());
-  DCHECK_EQ(0, size % PageSize());
+  if (!address || size == 0 || reinterpret_cast<uintptr_t>(address) % PageSize() || size % PageSize())
+    return false;
   int prot = GetProtectionFromMemoryPermission(access);
   int ret = mprotect(address, size, prot);
   if (ret) {

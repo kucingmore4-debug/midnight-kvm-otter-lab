@@ -72,7 +72,11 @@ extern "C" void instrument_leave_dispatch(Interceptor::Entry *entry, DobbyRegist
   auto instrument_callback_fn = (dobby_instrument_callback_t)entry->pre_handler;
   if (instrument_callback_fn)
     instrument_callback_fn((void *)entry->addr, ctx);
-  set_routing_bridge_next_hop(ctx, (void *)return_addr);
+  uint64_t next = get_return(ctx);
+  if (!next || next == entry->leave_addr)
+    next = return_addr;
+  set_return(ctx, next);
+  set_routing_bridge_next_hop(ctx, (void *)next);
 }
 
 extern "C" void common_closure_bridge_handler(DobbyRegisterContext *ctx, ClosureTrampoline *tramp) {

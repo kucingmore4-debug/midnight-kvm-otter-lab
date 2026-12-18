@@ -112,10 +112,14 @@ static bool case_hook_basic() {
   return true;
 }
 
+static int fake_add_const(int a, int b) {
+  fake_add_calls++;
+  return a + b + 100;
+}
+
 static bool case_hook_null_origin() {
   fake_add_calls = 0;
-  orig_add = g_add;
-  CHECK(DobbyHook((void *)g_add, (void *)fake_add, nullptr) == 0, "hook failed");
+  CHECK(DobbyHook((void *)g_add, (void *)fake_add_const, nullptr) == 0, "hook failed");
   CHECK(g_add(1, 2) == 103, "fake result without origin out");
   CHECK(DobbyDestroy((void *)g_add) == 0, "destroy failed");
   return true;
@@ -405,8 +409,8 @@ static bool case_instrument_recursion() {
   CHECK(DobbyDestroy((void *)g_fib) == 0, "destroy fib");
   CHECK(result == 5, "fib result %d", result);
   snprintf(g_detail, sizeof(g_detail), "enter=%d leave=%d", instrument_enter_calls, instrument_leave_calls);
-  CHECK(instrument_enter_calls >= 1, "fib enter count");
-  CHECK(instrument_leave_calls >= 1, "fib leave count");
+  CHECK(instrument_enter_calls == 15, "fib enter count");
+  CHECK(instrument_leave_calls == 15, "fib leave count");
   return true;
 }
 
@@ -968,47 +972,47 @@ struct Case {
 };
 
 static const Case kCases[] = {
-    {"hook", "hook.basic_replace_and_orig", false, case_hook_basic},
-    {"hook", "hook.null_out_origin", false, case_hook_null_origin},
-    {"hook", "hook.null_args", false, case_hook_null_args},
-    {"hook", "hook.duplicate_rejected", false, case_hook_duplicate},
-    {"hook", "hook.instrument_conflict", false, case_hook_instrument_conflict},
-    {"hook", "hook.many_args_stack", false, case_hook_many_args},
-    {"hook", "hook.float_double_args", false, case_hook_float_args},
-    {"hook", "hook.prologues", false, case_hook_prologues},
+    {"hook", "hook.basic_replace_and_orig", true, case_hook_basic},
+    {"hook", "hook.null_out_origin", true, case_hook_null_origin},
+    {"hook", "hook.null_args", true, case_hook_null_args},
+    {"hook", "hook.duplicate_rejected", true, case_hook_duplicate},
+    {"hook", "hook.instrument_conflict", true, case_hook_instrument_conflict},
+    {"hook", "hook.many_args_stack", true, case_hook_many_args},
+    {"hook", "hook.float_double_args", true, case_hook_float_args},
+    {"hook", "hook.prologues", true, case_hook_prologues},
     {"hook", "hook.short_function", true, case_hook_short},
     {"hook", "hook.self_hook", true, case_hook_self},
     {"hook", "hook.data_address", true, case_hook_data_address},
-    {"instrument", "instrument.enter_leave_counts", false, case_instrument_counts},
-    {"instrument", "instrument.modify_regs", false, case_instrument_modify},
-    {"instrument", "instrument.float_reg", false, case_instrument_float},
-    {"instrument", "instrument.null", false, case_instrument_null},
-    {"instrument", "instrument.recursion", false, case_instrument_recursion},
-    {"destroy", "destroy.restores_bytes_and_behavior", false, case_destroy_restores},
-    {"destroy", "destroy.unknown_and_null", false, case_destroy_unknown},
-    {"destroy", "destroy.then_rehook", false, case_destroy_rehook},
+    {"instrument", "instrument.enter_leave_counts", true, case_instrument_counts},
+    {"instrument", "instrument.modify_regs", true, case_instrument_modify},
+    {"instrument", "instrument.float_reg", true, case_instrument_float},
+    {"instrument", "instrument.null", true, case_instrument_null},
+    {"instrument", "instrument.recursion", true, case_instrument_recursion},
+    {"destroy", "destroy.restores_bytes_and_behavior", true, case_destroy_restores},
+    {"destroy", "destroy.unknown_and_null", true, case_destroy_unknown},
+    {"destroy", "destroy.then_rehook", true, case_destroy_rehook},
     {"codepatch", "codepatch.write_and_restore", true, case_codepatch_write_restore},
     {"codepatch", "codepatch.invalid", true, case_codepatch_invalid},
     {"codepatch", "codepatch.cross_page", true, case_codepatch_cross_page},
-    {"plt", "plt.single_module_replace_restore", false, case_plt_single},
+    {"plt", "plt.single_module_replace_restore", true, case_plt_single},
     {"plt", "plt.all_modules", true, case_plt_all_modules},
-    {"plt", "plt.cycles_and_errors", false, case_plt_cycles_and_errors},
-    {"plt", "plt.invalid_args", false, case_plt_invalid},
-    {"resolver", "resolver.exported", false, case_resolver_exported},
-    {"resolver", "resolver.hidden_via_symtab", false, case_resolver_hidden},
-    {"resolver", "resolver.not_found", false, case_resolver_not_found},
-    {"resolver", "resolver.libc_symbol", false, case_resolver_libc},
+    {"plt", "plt.cycles_and_errors", true, case_plt_cycles_and_errors},
+    {"plt", "plt.invalid_args", true, case_plt_invalid},
+    {"resolver", "resolver.exported", true, case_resolver_exported},
+    {"resolver", "resolver.hidden_via_symtab", true, case_resolver_hidden},
+    {"resolver", "resolver.not_found", true, case_resolver_not_found},
+    {"resolver", "resolver.libc_symbol", true, case_resolver_libc},
     {"near", "near.options", true, case_near_options},
     {"patch", "patch.bool_int", true, case_patch_bool_int},
     {"patch", "patch.long_ptr", true, case_patch_long_ptr},
     {"patch", "patch.float_double", true, case_patch_float_double},
     {"patch", "patch.void_repatch", true, case_patch_void_repatch},
     {"patch", "patch.invalid_targets", true, case_patch_invalid},
-    {"module_memory", "module.base_size", false, case_module_base_size},
+    {"module_memory", "module.base_size", true, case_module_base_size},
     {"module_memory", "memory.read_write_roundtrip", true, case_memory_roundtrip},
     {"module_memory", "memory.invalid_ranges", true, case_memory_invalid},
     {"module_memory", "memory.cross_page_ok", true, case_memory_cross_page},
-    {"module_memory", "isvalid.basic", false, case_is_valid_pointer},
+    {"module_memory", "isvalid.basic", true, case_is_valid_pointer},
     {"stress", "stress.hook_destroy_threads", true, case_stress_hook_destroy},
     {"soak", "soak.hook_destroy_loop", true, case_soak_hook_destroy},
 };

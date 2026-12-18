@@ -19,11 +19,27 @@
   }
 
 struct simple_linear_allocator_t {
-  uint8_t *buffer;
+  uint8_t *buffer = nullptr;
   uint32_t size = 0;
-  uint32_t capacity;
-  uint32_t builtin_alignment;
+  uint32_t capacity = 0;
+  uint32_t builtin_alignment = 8;
 
+private:
+  struct FreeNode {
+    FreeNode *next;
+    uint32_t size;
+    uint32_t reserved;
+  };
+  FreeNode *free_head = nullptr;
+
+  static uint32_t round_size(uint32_t in_size, uint32_t alignment) {
+    uint32_t unit = alignment > 16 ? alignment : 16;
+    if (in_size > 0xffffffffu - (unit - 1))
+      return 0;
+    return (in_size + unit - 1) & ~(unit - 1);
+  }
+
+public:
   simple_linear_allocator_t() = default;
 
   explicit simple_linear_allocator_t(uint8_t *buffer, uint32_t capacity, uint32_t alignment = 8) {
@@ -33,30 +49,71 @@ struct simple_linear_allocator_t {
   void init(uint8_t *in_buffer, uint32_t in_capacity, uint32_t in_alignment = 8) {
     buffer = in_buffer;
     capacity = in_capacity;
-    builtin_alignment = in_alignment;
-    if (builtin_alignment == 0) {
-      builtin_alignment = 1;
-    }
+    builtin_alignment = in_alignment ? in_alignment : 1;
     size = 0;
+    free_head = nullptr;
+  }
+
+  bool contains(const void *ptr) const {
+    uintptr_t value = (uintptr_t)ptr;
+    uintptr_t begin = (uintptr_t)buffer;
+    return buffer && value >= begin && value < begin + capacity;
   }
 
   uint8_t *alloc(uint32_t in_size, uint32_t in_alignment = 0) {
-    auto alignment = in_alignment ? in_alignment : builtin_alignment;
-    uint32_t gap_size = ALIGN_CEIL((uintptr_t)cursor(), alignment) - (uintptr_t)cursor();
-    size += gap_size;
-
-    if (size + in_size > capacity) {
+    if (!buffer || in_size == 0)
       return nullptr;
+    auto alignment = in_alignment ? in_alignment : builtin_alignment;
+    if (alignment & (alignment - 1))
+      return nullptr;
+    uint32_t rounded = round_size(in_size, alignment);
+    if (!rounded)
+      return nullptr;
+    for (FreeNode **link = &free_head; *link; link = &(*link)->next) {
+      FreeNode *node = *link;
+      if ((uintptr_t)node & (alignment - 1))
+        continue;
+      if (node->size < rounded)
+        continue;
+      *link = node->next;
+      if (node->size >= rounded + 32) {
+        auto *rest = (FreeNode *)((uint8_t *)node + rounded);
+        rest->size = node->size - rounded;
+        rest->next = free_head;
+        free_head = rest;
+      }
+      return (uint8_t *)node;
     }
-
+    uintptr_t cursor_addr = (uintptr_t)cursor();
+    uint32_t gap_size = (uint32_t)(ALIGN_CEIL(cursor_addr, alignment) - cursor_addr);
+    if (gap_size > capacity - size || rounded > capacity - size - gap_size)
+      return nullptr;
+    size += gap_size;
     auto data = cursor();
-
-    size += in_size;
+    size += rounded;
     return data;
   }
 
-  void free(uint8_t *buf) {
+  void free(uint8_t *buf, uint32_t in_size = 0) {
+    if (!contains(buf))
+      return;
+    uint32_t rounded = round_size(in_size ? in_size : 16, builtin_alignment);
+    if (!rounded || rounded > capacity - (uint32_t)(buf - buffer))
+      return;
+    auto *node = (FreeNode *)buf;
+    node->size = rounded;
+    node->next = free_head;
+    free_head = node;
+  }
 
+  void skip_to(uint8_t *target) {
+    if (!contains(target) || target <= cursor())
+      return;
+    uint8_t *old = cursor();
+    size = (uint32_t)(target - buffer);
+    uint32_t gap = (uint32_t)(target - old);
+    if (gap >= 16)
+      free(old, gap);
   }
 
   uint8_t *cursor() {

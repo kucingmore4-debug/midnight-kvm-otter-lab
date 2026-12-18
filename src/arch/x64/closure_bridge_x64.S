@@ -42,7 +42,7 @@ closure_bridge_asm:
     stmxcsr [rsp + 416]
     lea rax, [rsp + 440]
     mov [rsp + 40], rax
-    mov rax, [rsp + 432]
+    mov rax, [rsp + 440]
     mov [rsp + 144], rax
     mov rax, [rsp + 424]
     mov [rsp + 136], rax
@@ -60,6 +60,8 @@ closure_bridge_asm:
     call common_closure_bridge_handler@PLT
 .Ldone:
     mov rax, [rsp + 144]
+    mov [rsp + 440], rax
+    mov rax, [rsp + 128]
     mov [rsp + 432], rax
     mov eax, [rsp + 416]
     and eax, 0xffff

@@ -6,6 +6,7 @@
 #include "arch/x86/InstructionRelocationX86Shared.h"
 #include "arch/x86/x86_insn_decode.h"
 #include "memory/NearMemoryAllocator.h"
+#include "routing/Interceptor.h"
 
 inline void codegen_x64_jmp_absolute_addr(CodeMemBuffer *buffer, addr_t target) {
   buffer->Emit<int8_t>(0xFF);
@@ -215,9 +216,13 @@ int GenRelocateSingleX86Insn(addr_t curr_orig_ip, addr_t curr_relo_ip, uint8_t *
           stub_buffer.EmitBuffer(buffer_cursor + tail, insn.length - tail);
         addr_t relo_next_ip = curr_relo_ip + 14;
         codegen_x64_jmp_absolute_addr(&stub_buffer, relo_next_ip);
-        if (DobbyCodePatch((void *)stub_addr, stub_buffer.buffer, stub_buffer.buffer_size) == 0)
+        if (DobbyCodePatch((void *)stub_addr, stub_buffer.buffer, stub_buffer.buffer_size) == 0) {
           stub_done = true;
+          dobby_track_near_block(blk);
+        }
       }
+      if (!stub_done)
+        gNearMemoryAllocator.freeNearBlock(blk, true);
     }
     if (stub_done) {
       codegen_x64_jmp_absolute_addr(code_buffer, stub_addr);
@@ -251,12 +256,19 @@ x86_try_again:
 
   int ret = GenRelocateCodeFixed(buffer, origin, relocated, branch);
   if (ret == -2) {
+    gMemoryAllocator.freeMemBlock(*relocated, true);
     relocated->reset(0, 0);
     return;
   }
   if (ret != 0) {
     const int step_size = 16;
     expected_relocated_mem_size += step_size;
+    if (expected_relocated_mem_size > 4096) {
+      gMemoryAllocator.freeMemBlock(*relocated, true);
+      relocated->reset(0, 0);
+      return;
+    }
+    gMemoryAllocator.freeMemBlock(*relocated, true);
     relocated->reset(0, 0);
     goto x86_try_again;
   }

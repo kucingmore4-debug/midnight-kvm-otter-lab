@@ -23,7 +23,15 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
   }
 
   compat::SavedProts saved;
-  if (!compat::make_target_readable((void *)target, 64, &saved)) {
+  bool readable = false;
+  const size_t windows[] = {64, 32, 16, 8};
+  for (size_t window : windows) {
+    if (compat::make_target_readable((void *)target, window, &saved)) {
+      readable = true;
+      break;
+    }
+  }
+  if (!readable) {
     ERROR_LOG("target page is not readable.");
     return -1;
   }
@@ -36,6 +44,7 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
   if (routing->error) {
     ERROR_LOG("build routing error.");
     compat::restore_prots(&saved);
+    dobby_release_entry(entry);
     return -1;
   }
 
@@ -46,10 +55,16 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
   gInterceptor.add(entry);
   routing->Active();
   bool restore_ok = compat::restore_prots(&saved);
-  if (routing->error || !restore_ok) {
+  if (routing->error) {
     gInterceptor.remove(target);
+    entry->restore_orig_code();
+    if (out_origin_func)
+      *out_origin_func = nullptr;
+    dobby_retire_entry(entry);
     ERROR_LOG("active routing error.");
     return -1;
   }
+  if (!restore_ok)
+    ERROR_LOG("target protection restore failed; hook remains active.");
   return 0;
 }

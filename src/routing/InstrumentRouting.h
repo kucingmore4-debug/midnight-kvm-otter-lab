@@ -11,11 +11,22 @@ struct InstrumentRouting : InterceptRouting {
   InstrumentRouting(Interceptor::Entry *entry, dobby_instrument_callback_t pre_handler) : InterceptRouting(entry) {
   }
 
-  ~InstrumentRouting() {
-    if (instrument_tramp)
+  ~InstrumentRouting() override {
+    ReleaseResources();
+  }
+
+  void ReleaseResources() override {
+    if (instrument_tramp) {
+      instrument_tramp->release(true);
       delete instrument_tramp;
-    if (leave_tramp)
+      instrument_tramp = nullptr;
+    }
+    if (leave_tramp) {
+      leave_tramp->release(true);
       delete leave_tramp;
+      leave_tramp = nullptr;
+    }
+    InterceptRouting::ReleaseResources();
   }
 
   addr_t TrampolineTarget() override {

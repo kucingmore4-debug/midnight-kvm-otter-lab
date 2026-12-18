@@ -1,6 +1,7 @@
 #pragma once
 
 #include "memory/CodeMemBuffer.h"
+#include "memory/NearMemoryAllocator.h"
 
 enum trampoline_type_t {
   TRAMPOLINE_UNKNOWN = 0,
@@ -21,6 +22,7 @@ struct Trampoline {
   CodeMemBlock buffer;
 
   Trampoline *forward_trampoline = nullptr;
+  MemBlock stub_block;
 
   Trampoline() : type(0), buffer() {
   }
@@ -46,5 +48,23 @@ struct Trampoline {
 
   addr_t forward_size() {
     return forward_trampoline->size();
+  }
+
+  // closure buffers are exec-allocator blocks; patch buffers are heap copies.
+  void release(bool closure = false) {
+    if (forward_trampoline) {
+      gNearMemoryAllocator.freeNearBlock(forward_trampoline->buffer, true);
+      delete forward_trampoline;
+      forward_trampoline = nullptr;
+    }
+    if (stub_block.addr())
+      gNearMemoryAllocator.freeNearBlock(stub_block, false);
+    if (buffer.addr()) {
+      if (closure)
+        gMemoryAllocator.freeMemBlock(buffer, true);
+      else
+        operator delete((void *)buffer.addr());
+      buffer.reset(0, 0);
+    }
   }
 };

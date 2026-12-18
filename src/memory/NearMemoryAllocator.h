@@ -50,13 +50,15 @@ struct NearMemoryAllocator {
       return {};
     for (auto allocator : hint_page_allocators) {
       auto cursor = (addr_t)allocator->cursor();
-      if (allocator->capacity - allocator->size < in_size + 8)
-        continue;
-      if (llabs((long long)cursor - (long long)pos) >= (long long)range)
+      if (llabs((long long)cursor - (long long)pos) >= (long long)range &&
+          llabs((long long)(addr_t)allocator->buffer - (long long)pos) >= (long long)range)
         continue;
       auto result = allocator->alloc(in_size, 8);
-      if (result)
-        return {(addr_t)result, (size_t)in_size};
+      if (result) {
+        if (llabs((long long)(addr_t)result - (long long)pos) < (long long)range)
+          return {(addr_t)result, (size_t)in_size};
+        allocator->free(result, in_size);
+      }
     }
     addr_t base = ALIGN_FLOOR(pos, page);
     const int64_t steps[] = {1, -1, 16, -16, 256, -256, 4096, -4096};
@@ -89,8 +91,9 @@ struct NearMemoryAllocator {
         if (end < pos)
           end = ~(addr_t)0;
         bool in_range = addr >= start && addr <= end && in_size <= end - addr;
-        bool mapped = in_range && compat::query_prot((void *)addr) > 0 &&
-                      compat::query_prot((void *)(addr + in_size - 1)) > 0;
+        int first_prot = in_range ? compat::query_prot((void *)addr) : -1;
+        int last_prot = in_range ? compat::query_prot((void *)(addr + in_size - 1)) : -1;
+        bool mapped = in_range && (first_prot & PROT_EXEC) && (last_prot & PROT_EXEC);
         if (mapped && addr % 4 == 0)
           return {addr, in_size};
         ERROR_LOG("alloc near code callback returned invalid address %p", (void *)addr);
@@ -115,26 +118,47 @@ struct NearMemoryAllocator {
     return allocNearBlock(in_size, search_range, false);
   }
 
+  void freeNearBlock(MemBlock block, bool is_exec = true) {
+    if (!block.addr() || block.size == 0)
+      return;
+    AllocatorLock lock;
+    stl::vector<simple_linear_allocator_t *> *lists[] = {&code_page_allocators, &data_page_allocators,
+                                                         &hint_page_allocators};
+    for (auto *list : lists) {
+      for (auto allocator : *list) {
+        if (allocator->contains((void *)block.addr())) {
+          allocator->free((uint8_t *)block.addr(), (uint32_t)block.size);
+          return;
+        }
+      }
+    }
+    (void)is_exec;
+  }
+
   MemBlock allocNearBlock(uint32_t in_size, MemRange search_range, bool is_exec = true) {
     AllocatorLock lock;
 
-    auto allocators = is_exec ? code_page_allocators : data_page_allocators;
+    auto &allocators = is_exec ? code_page_allocators : data_page_allocators;
     for (auto allocator : allocators) {
+      auto page_range = MemRange((addr_t)allocator->buffer, allocator->capacity);
+      if (search_range.intersect(page_range).size == page_range.size) {
+        auto result = allocator->alloc(in_size);
+        if (result)
+          return {(addr_t)result, (size_t)in_size};
+        continue;
+      }
       auto cursor = allocator->cursor();
       auto unused_size = allocator->capacity - allocator->size;
       auto unused_range = MemRange((addr_t)cursor, unused_size);
       auto intersect = search_range.intersect(unused_range);
       if (intersect.size < in_size)
         continue;
-
-      auto gap_size = intersect.addr() - (addr_t)cursor;
-      if (gap_size) {
-        allocator->alloc(gap_size);
-      }
-
+      allocator->skip_to((uint8_t *)intersect.addr());
       auto result = allocator->alloc(in_size);
-      DEBUG_LOG("step-1 allocator: %p, size: %u", (void *)result, in_size);
-      return {(addr_t)result, (size_t)in_size};
+      if (result && (addr_t)result + in_size <= intersect.end())
+        return {(addr_t)result, (size_t)in_size};
+      if (result)
+        allocator->free(result, in_size);
     }
 
     auto regions = ProcessRuntime::getMemoryLayout();
@@ -152,14 +176,20 @@ struct NearMemoryAllocator {
       if (intersect.size < in_size)
         continue;
 
-      auto unused_page = (void *)ALIGN_FLOOR(intersect.addr(), OSMemory::PageSize());
+      auto unused_page = (void *)ALIGN_CEIL(intersect.addr(), OSMemory::PageSize());
+      if ((addr_t)unused_page + (size_t)OSMemory::PageSize() > intersect.end() ||
+          (addr_t)unused_page < intersect.addr())
+        continue;
       {
         auto page = OSMemory::Allocate(OSMemory::PageSize(), kNoAccess, unused_page);
         if (page != unused_page) {
           ERROR_LOG("allocate unused page failed");
           continue;
         }
-        OSMemory::SetPermission(unused_page, OSMemory::PageSize(), is_exec ? kReadExecute : kReadWrite);
+        if (!OSMemory::SetPermission(unused_page, OSMemory::PageSize(), is_exec ? kReadExecute : kReadWrite)) {
+          OSMemory::Free(unused_page, OSMemory::PageSize());
+          continue;
+        }
         DEBUG_LOG("step-2 unused page: %p", unused_page);
         auto page_allocator = new simple_linear_allocator_t((uint8_t *)unused_page, OSMemory::PageSize());
         if (is_exec)
@@ -169,35 +199,6 @@ struct NearMemoryAllocator {
       }
 
       return allocNearBlock(in_size, search_range, is_exec);
-    }
-
-    if (!is_exec) {
-      return {};
-    }
-
-    static const uint8_t invalid_code_seq[0x1000] = {0};
-    if (in_size + 3 > sizeof(invalid_code_seq))
-      return {};
-    for (int i = 0; i < regions.size(); ++i) {
-      auto *region = &regions[i];
-      if (!(region->perm & MEM_PERM_X))
-        continue;
-
-      auto intersect = search_range.intersect(*region);
-      if (intersect.size < in_size)
-        continue;
-
-      auto search_start = intersect.addr();
-      auto search_size = intersect.size;
-
-      auto alignmemt = 4;
-      auto unused_code_gap =
-          memmem_impl((void *)search_start, search_size, invalid_code_seq, in_size + (alignmemt - 1));
-      if (!unused_code_gap)
-        continue;
-      unused_code_gap = (void *)ALIGN_CEIL(unused_code_gap, alignmemt);
-      DEBUG_LOG("step-3 unused code gap: %p, size: %u", unused_code_gap, in_size);
-      return {(addr_t)unused_code_gap, (size_t)in_size};
     }
 
     return {};

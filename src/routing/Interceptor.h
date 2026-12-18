@@ -7,6 +7,7 @@
 
 void dobby_routing_lock();
 void dobby_routing_unlock();
+void dobby_track_near_block(MemBlock block);
 
 struct RoutingLock {
   RoutingLock() {
@@ -41,6 +42,7 @@ struct Interceptor {
 
     InterceptRouting *routing = nullptr;
     addr_t leave_addr = 0;
+    stl::vector<MemBlock> extra_near_blocks;
 
     uint8_t *origin_code_ = 0;
 
@@ -59,11 +61,20 @@ struct Interceptor {
       memcpy(origin_code_, orig, tramp_size);
     }
 
-    void restore_orig_code() {
+    int restore_orig_code() {
       __FUNC_CALL_TRACE__();
-      dobby_patch_live_code((void *)patched.addr(), origin_code_, patched.size, (addr & 1) != 0);
-      operator delete(origin_code_);
-      origin_code_ = nullptr;
+      if (!origin_code_)
+        return -1;
+      addr_t target = patched.addr();
+#if defined(__arm__)
+      target &= ~(addr_t)1;
+#endif
+      int ret = dobby_patch_live_code((void *)target, origin_code_, (uint32_t)patched.size, (addr & 1) != 0);
+      if (ret == 0) {
+        operator delete(origin_code_);
+        origin_code_ = nullptr;
+      }
+      return ret;
     }
 
     void feature_set_arm_thumb(bool thumb) {
@@ -75,11 +86,18 @@ struct Interceptor {
 
   static Interceptor *Shared();
 
+  static addr_t normalize(addr_t addr) {
+#if defined(__arm__)
+    return addr & ~(addr_t)1;
+#else
+    return addr;
+#endif
+  }
+
   Entry *find(addr_t addr) {
     for (auto *entry : entries) {
-      if (entry->patched.addr() == addr) {
+      if (normalize(entry->patched.addr()) == normalize(addr))
         return entry;
-      }
     }
     return nullptr;
   }
@@ -87,7 +105,7 @@ struct Interceptor {
   Entry *remove(addr_t addr) {
     for (auto iter = entries.begin(); iter != entries.end(); iter++) {
       Entry *entry = *iter;
-      if (entry->patched.addr() == addr) {
+      if (normalize(entry->patched.addr()) == normalize(addr)) {
         entries.erase(iter);
         return entry;
       }
@@ -113,3 +131,7 @@ inline Interceptor gInterceptor;
 inline Interceptor *Interceptor::Shared() {
   return &gInterceptor;
 }
+
+void dobby_set_relocation_owner(Interceptor::Entry *entry);
+void dobby_release_entry(Interceptor::Entry *entry);
+void dobby_retire_entry(Interceptor::Entry *entry);

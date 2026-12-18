@@ -13,17 +13,12 @@
 
 using namespace zz::x64;
 
-static addr_t allocate_indirect_stub(addr_t jmp_insn_addr) {
+static MemBlock allocate_indirect_stub(addr_t jmp_insn_addr) {
   uint32_t jmp_near_range = (uint32_t)2 * 1024 * 1024 * 1024;
   auto blk = gNearMemoryAllocator.allocNearDataBlock(sizeof(void *), jmp_insn_addr, jmp_near_range);
-  auto stub_addr = blk.start();
-  if (stub_addr == 0) {
+  if (blk.start() == 0)
     ERROR_LOG("Not found near forward stub");
-    return 0;
-  }
-
-  DEBUG_LOG("forward stub: %p, offset: %lld", stub_addr, stub_addr - jmp_insn_addr);
-  return stub_addr;
+  return blk;
 }
 
 Trampoline *GenerateNormalTrampolineBuffer(addr_t from, addr_t to) {
@@ -33,7 +28,8 @@ Trampoline *GenerateNormalTrampolineBuffer(addr_t from, addr_t to) {
 #define _ turbo_assembler_.
 
   auto jump_near_next_insn_addr = from + 6;
-  addr_t forward_stub = allocate_indirect_stub(jump_near_next_insn_addr);
+  MemBlock stub_block = allocate_indirect_stub(jump_near_next_insn_addr);
+  addr_t forward_stub = stub_block.start();
   if (forward_stub == 0)
     return nullptr;
 
@@ -45,6 +41,7 @@ Trampoline *GenerateNormalTrampolineBuffer(addr_t from, addr_t to) {
   auto tramp_buffer = turbo_assembler_.code_buffer();
   auto tramp_block = tramp_buffer->dup();
   auto tramp = new Trampoline(TRAMPOLINE_X64_JMP, tramp_block);
+  tramp->stub_block = stub_block;
   DEBUG_LOG("[trampoline] trampoline addr: %p(temp), %p(real), size: %d", tramp->addr(), from, tramp->size());
   debug_hex_log_buffer((uint8_t *)tramp->addr(), tramp->size());
   return tramp;

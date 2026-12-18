@@ -10,7 +10,7 @@ struct InlineHookRouting : InterceptRouting {
   InlineHookRouting(Interceptor::Entry *entry, addr_t fake_func) : InterceptRouting(entry), fake_func(fake_func) {
   }
 
-  ~InlineHookRouting() = default;
+  ~InlineHookRouting() override = default;
 
   addr_t TrampolineTarget() override {
     return fake_func;

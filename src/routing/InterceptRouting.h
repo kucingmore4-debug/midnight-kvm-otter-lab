@@ -22,14 +22,20 @@ struct InterceptRouting {
   explicit InterceptRouting(Interceptor::Entry *entry) : entry(entry) {
   }
 
-  ~InterceptRouting() {
-    if (trampoline) {
+  virtual ~InterceptRouting() {
+    ReleaseResources();
+  }
 
+  virtual void ReleaseResources() {
+    if (trampoline) {
+      trampoline->release();
       delete trampoline;
+      trampoline = nullptr;
     }
     if (near_trampoline) {
-
+      near_trampoline->release();
       delete near_trampoline;
+      near_trampoline = nullptr;
     }
   }
 
@@ -118,7 +124,9 @@ struct InterceptRouting {
     auto preferred_size = trampoline_size();
     auto origin = CodeMemBlock(code_addr, preferred_size);
     auto relocated = CodeMemBlock(0, 0);
+    dobby_set_relocation_owner(entry);
     GenRelocateCodeAndBranch((void *)code_addr, &origin, &relocated);
+    dobby_set_relocation_owner(nullptr);
     if (relocated.size == 0) {
       error = 1;
       return;
