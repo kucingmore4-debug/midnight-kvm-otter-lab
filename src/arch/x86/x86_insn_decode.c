@@ -211,7 +211,7 @@ static uint8_t *x86_insn_decode_number(x86_insn_reader_t *rd, uint8_t number_bit
     disp = read_uint8(rd);
     break;
   default:
-    UNREACHABLE();
+    break;
   }
 
   *out_number = disp;
@@ -239,11 +239,11 @@ void x86_insn_decode_modrm_sib(x86_insn_reader_t *rd, x86_insn_decode_t *insn, x
     return;
   }
 
-  uint8_t disp_bits = -1;
+  uint8_t disp_bits = 0;
 
   insn->flags |= X86_INSN_DECODE_FLAG_IS_ADDRESS;
 
-  uint8_t effective_address_bits;
+  uint8_t effective_address_bits = 64;
   if (conf->mode == 64)
     effective_address_bits = (insn->prefix & INSN_PREFIX_ADDRESS_SIZE) ? 32 : 64;
   else if (conf->mode == 32)
