@@ -57,8 +57,10 @@ struct Trampoline {
       delete forward_trampoline;
       forward_trampoline = nullptr;
     }
-    if (stub_block.addr())
+    if (stub_block.addr()) {
       gNearMemoryAllocator.freeNearBlock(stub_block, false);
+      stub_block.reset(0, 0);
+    }
     if (buffer.addr()) {
       if (closure)
         gMemoryAllocator.freeMemBlock(buffer, true);
