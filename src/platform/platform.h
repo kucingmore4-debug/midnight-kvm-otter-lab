@@ -36,6 +36,8 @@ public:
 
 // Patch live code safely vs concurrent entry; thumb: armeabi-v7a only.
 int dobby_patch_live_code(void *address, const uint8_t *buffer, uint32_t buffer_size, bool thumb);
+// Initialize a not-yet-published code buffer; no concurrent entry possible.
+int dobby_patch_unpublished_code(void *address, const uint8_t *buffer, uint32_t buffer_size);
 
 #ifdef __cplusplus
 extern "C" {

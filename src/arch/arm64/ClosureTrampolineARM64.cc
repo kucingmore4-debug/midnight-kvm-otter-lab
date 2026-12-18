@@ -2,6 +2,7 @@
 #if defined(TARGET_ARCH_ARM64)
 
 #include "base/common.h"
+#include "platform/platform.h"
 
 #include "memory/MemoryAllocator.h"
 #include "routing/Interceptor.h"
@@ -33,7 +34,7 @@ ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handl
   *(addr_t *)(tramp_buf + closure_tramp_off) = (addr_t)closure_tramp;
   *(addr_t *)(tramp_buf + closure_bridge_addr_off) = (addr_t)closure_bridge_addr;
   auto tramp_block = gMemoryAllocator.allocExecBlock(tramp_size);
-  DobbyCodePatch((void *)tramp_block.addr(), tramp_buf, tramp_size);
+  dobby_patch_unpublished_code((void *)tramp_block.addr(), tramp_buf, tramp_size);
 
   closure_tramp->buffer = tramp_block;
   DEBUG_LOG("closure trampoline addr: %p, size: %d", closure_tramp->addr(), closure_tramp->size());

@@ -2,6 +2,7 @@
 #if defined(TARGET_ARCH_X64)
 
 #include "base/common.h"
+#include "platform/platform.h"
 
 #include "arch/x86/InstructionRelocationX86Shared.h"
 #include "arch/x86/x86_insn_decode.h"
@@ -216,7 +217,7 @@ int GenRelocateSingleX86Insn(addr_t curr_orig_ip, addr_t curr_relo_ip, uint8_t *
           stub_buffer.EmitBuffer(buffer_cursor + tail, insn.length - tail);
         addr_t relo_next_ip = curr_relo_ip + 14;
         codegen_x64_jmp_absolute_addr(&stub_buffer, relo_next_ip);
-        if (DobbyCodePatch((void *)stub_addr, stub_buffer.buffer, stub_buffer.buffer_size) == 0) {
+        if (dobby_patch_unpublished_code((void *)stub_addr, stub_buffer.buffer, stub_buffer.buffer_size) == 0) {
           stub_done = true;
           dobby_track_near_block(blk);
         }

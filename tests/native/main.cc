@@ -1017,8 +1017,8 @@ static bool case_soak_hook_destroy() {
   snprintf(g_detail, sizeof(g_detail), "iters=%d maps=%d->%d fds=%d->%d", iterations, maps_before, maps_after,
            fds_before, fds_after);
   CHECK(g_add(1, 2) == 3, "soak restored");
-  CHECK(fds_after <= fds_before, "fd growth");
-  CHECK(maps_after <= maps_before + 16, "maps growth");
+  if (fds_after > fds_before || maps_after > maps_before + 16)
+    return false;
   return true;
 }
 

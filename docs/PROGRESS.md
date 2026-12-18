@@ -80,3 +80,21 @@
   Emulator re-verification is pending the next CI run; corpus/sweep and
   16 KB results from run 50410173862 are not valid evidence because tier A
   failed first.
+
+- Runs at commit 85ffea7: build 50411213962 failed only in the new host
+  coverage step (`llvm-profdata` not on PATH; the workflow now locates the
+  versioned LLVM tools), fuzz 50411213958 passed xz and packed targets for
+  60 s each and found an x86 decoder input with more than 15 prefix bytes
+  producing length > 15 (decoder now returns length 0; crash input added
+  as a corpus seed), and emulator 50411214005 still failed all four legs
+  but with fewer crashes: prologues passed, instrument mostly passed on
+  API 30 and the 16 KB leg, and soak completed 10,000 cycles without
+  crashing but grew maps beyond the bound. Remaining instrument crashes
+  were SIGBUS from the x86_64 bridge loading flags from the wrong stack
+  slot (garbage flags, including AC), fixed locally. Live x86_64 patching
+  now uses an int3 trap gate whose handler yields, drains only when other
+  threads exist, and unpublished code buffers are initialized without the
+  live-patch drain. Concurrent hook/destroy while other threads execute
+  the target remains best-effort: a thread preempted inside the patch
+  window for longer than the drain can still fall into the overwritten
+  tail, which the local constrained-CPU stress harness reproduces.

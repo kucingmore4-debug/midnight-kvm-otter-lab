@@ -3,27 +3,92 @@
 #include "platform/android_compat.h"
 #include "platform/platform.h"
 
+#include <dirent.h>
 #include <sched.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <time.h>
+#if defined(__x86_64__)
+#include <pthread.h>
+#include <signal.h>
+#include <ucontext.h>
+#endif
 
 static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_size, bool live, bool thumb);
 
-// Let threads in patch window exit; not a guarantee.
+// Let threads in patch window exit; not a guarantee. 5 ms balances
+// stress robustness against hook latency; unpublished buffers skip this.
 static void drain_window() {
+  // Single-threaded patching needs no drain; this keeps soak/corpus fast.
+  DIR *dir = opendir("/proc/self/task");
+  if (dir) {
+    int threads = 0;
+    while (readdir(dir)) {
+      if (++threads > 3)
+        break;
+    }
+    closedir(dir);
+    if (threads <= 3)
+      return;
+  }
   struct timespec start;
   clock_gettime(CLOCK_MONOTONIC, &start);
   for (;;) {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     int64_t elapsed_us = (int64_t)(now.tv_sec - start.tv_sec) * 1000000 + (now.tv_nsec - start.tv_nsec) / 1000;
-    if (elapsed_us >= 50)
+    if (elapsed_us >= 5000)
       break;
-    sched_yield();
+    struct timespec pause_ts = {0, 100000};
+    nanosleep(&pause_ts, nullptr);
   }
 }
+
+
+#if defined(__x86_64__)
+// Entrants trap on an int3 gate and yield instead of spinning in place, so
+// threads already inside the patch window can run and exit during drain.
+static volatile uintptr_t g_trap_gate_addr = 0;
+static volatile int g_trap_gate_done = 1;
+static struct sigaction g_prev_trap_action;
+static pthread_once_t g_trap_once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t g_live_patch_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static void trap_gate_handler(int sig, siginfo_t *info, void *uc) {
+  ucontext_t *ctx = (ucontext_t *)uc;
+  uintptr_t trap = (uintptr_t)ctx->uc_mcontext.gregs[REG_RIP] - 1;
+  if (g_trap_gate_addr == trap) {
+    while (!g_trap_gate_done)
+      sched_yield();
+    ctx->uc_mcontext.gregs[REG_RIP] = (greg_t)trap;
+    return;
+  }
+  if (g_prev_trap_action.sa_flags & SA_SIGINFO) {
+    if (g_prev_trap_action.sa_sigaction)
+      g_prev_trap_action.sa_sigaction(sig, info, uc);
+    return;
+  }
+  if (g_prev_trap_action.sa_handler == SIG_IGN)
+    return;
+  if (g_prev_trap_action.sa_handler && g_prev_trap_action.sa_handler != SIG_DFL) {
+    g_prev_trap_action.sa_handler(sig);
+    return;
+  }
+  struct sigaction action = {};
+  action.sa_handler = SIG_DFL;
+  sigaction(SIGTRAP, &action, nullptr);
+  raise(SIGTRAP);
+}
+
+static void install_trap_gate() {
+  struct sigaction action = {};
+  action.sa_sigaction = trap_gate_handler;
+  action.sa_flags = SA_SIGINFO;
+  sigemptyset(&action.sa_mask);
+  sigaction(SIGTRAP, &action, &g_prev_trap_action);
+}
+#endif
 
 static uint16_t load16(const uint8_t *p) {
   uint16_t v;
@@ -213,28 +278,26 @@ static void write_live(uint8_t *addr, const uint8_t *buf, uint32_t size, bool th
   }
 #elif defined(__x86_64__)
   (void)thumb;
-  uintptr_t a = (uintptr_t)addr;
-  if (size <= 8 && (a & 7) + size <= 8) {
-    // Single aligned 8-byte store: old or new, never mixed.
-    uint64_t merged;
-    memcpy(&merged, (void *)(a & ~(uintptr_t)7), sizeof(merged));
-    memcpy((uint8_t *)&merged + (a & 7), buf, size);
-    __asm__ volatile("" ::: "memory");
-    *(volatile uint64_t *)(a & ~(uintptr_t)7) = merged;
+  if (size == 1) {
+    __atomic_store_n(addr, buf[0], __ATOMIC_SEQ_CST);
     __sync_synchronize();
     return;
   }
   if (size >= 2) {
-    // jmp $ gate; small window unavoidable without trap/suspend.
-    *(volatile uint8_t *)(addr + 1) = 0xfe;
-    __sync_synchronize();
-    *(volatile uint8_t *)addr = 0xeb;
+    pthread_mutex_lock(&g_live_patch_mutex);
+    pthread_once(&g_trap_once, install_trap_gate);
+    g_trap_gate_done = 0;
+    __atomic_store_n(&g_trap_gate_addr, (uintptr_t)addr, __ATOMIC_SEQ_CST);
+    __atomic_store_n(addr, (uint8_t)0xcc, __ATOMIC_SEQ_CST);
     __sync_synchronize();
     drain_window();
-    memcpy(addr + 2, buf + 2, size - 2);
+    memcpy(addr + 1, buf + 1, size - 1);
     __sync_synchronize();
-    store16(addr, load16(buf));
+    __atomic_store_n(addr, buf[0], __ATOMIC_SEQ_CST);
     __sync_synchronize();
+    g_trap_gate_done = 1;
+    __atomic_store_n(&g_trap_gate_addr, (uintptr_t)0, __ATOMIC_SEQ_CST);
+    pthread_mutex_unlock(&g_live_patch_mutex);
     return;
   }
 #endif
@@ -280,4 +343,8 @@ PUBLIC int DobbyCodePatch(void *address, uint8_t *buffer, uint32_t buffer_size) 
 
 int dobby_patch_live_code(void *address, const uint8_t *buffer, uint32_t buffer_size, bool thumb) {
   return patch_common(address, buffer, buffer_size, true, thumb);
+}
+
+int dobby_patch_unpublished_code(void *address, const uint8_t *buffer, uint32_t buffer_size) {
+  return patch_common(address, buffer, buffer_size, false, false);
 }

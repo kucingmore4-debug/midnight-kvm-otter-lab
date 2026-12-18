@@ -27,7 +27,7 @@ struct AssemblerCodeBuilder {
       assembler->set_fixed_addr(fixed_addr);
     }
 
-    if (DobbyCodePatch((void *)fixed_addr, code_buffer->data(), code_buffer->size()) != 0)
+    if (dobby_patch_unpublished_code((void *)fixed_addr, code_buffer->data(), code_buffer->size()) != 0)
       return MemBlock{};
 
     return MemBlock(fixed_addr, code_buffer->size());

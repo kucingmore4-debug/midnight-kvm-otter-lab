@@ -532,6 +532,8 @@ void x86_insn_decode(x86_insn_decode_t *insn, uint8_t *buffer, x86_options_t *co
 #endif
 
   insn->length = rd.buffer_cursor - rd.buffer;
+  if (insn->length > 15)
+    insn->length = 0; // Overlong encoding: relocation must fail cleanly.
 }
 
 #endif

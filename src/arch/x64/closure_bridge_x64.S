@@ -44,7 +44,7 @@ closure_bridge_asm:
     mov [rsp + 40], rax
     mov rax, [rsp + 456]
     mov [rsp + 144], rax
-    mov rax, [rsp + 432]
+    mov rax, [rsp + 440]
     mov [rsp + 136], rax
     mov rax, [rsp]
     mov rdi, rsp
