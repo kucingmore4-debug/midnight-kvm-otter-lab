@@ -180,7 +180,7 @@ void logger_log_impl(void *logger, LogLevel level, const char *fmt, ...);
 #define FATAL_LOG(fmt, ...)                                                                                            \
   do {                                                                                                                 \
     LOG(LOG_LEVEL_FATAL, "[!] [%s:%d:%s] " fmt, __FILE__, __LINE__, __func__, ##__VA_ARGS__);                          \
-    *(uint64_t *)0x41414141 = 0x41414141;                                                                              \
+    abort();                                                                              \
   } while (0)
 
 #if defined(NO_FUNC_CALL_TRACE)

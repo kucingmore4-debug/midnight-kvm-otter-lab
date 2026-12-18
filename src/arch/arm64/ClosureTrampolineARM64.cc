@@ -12,7 +12,8 @@
 extern "C" void closure_trampoline_asm();
 extern "C" void closure_trampoline_asm_end();
 
-ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler) {
+ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler, bool leave) {
+  (void)leave;
   auto closure_tramp = new ClosureTrampoline(CLOSURE_TRAMPOLINE_ARM64, CodeMemBlock{}, carry_data, carry_handler);
 
   if (!closure_bridge_addr) {

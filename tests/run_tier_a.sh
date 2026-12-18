@@ -18,6 +18,14 @@ adb shell "chmod 755 $remote/dobby_tests"
 adb shell getprop ro.build.version.sdk > "$out_dir/api.txt"
 adb shell getprop ro.product.cpu.abi > "$out_dir/abi.txt"
 adb shell getconf PAGE_SIZE > "$out_dir/page_size.txt" || true
+if [ -n "${EXPECTED_PAGE_SIZE:-}" ]; then
+  actual_page_size=$(tr -d '\r\n' < "$out_dir/page_size.txt")
+  if [ "$actual_page_size" != "$EXPECTED_PAGE_SIZE" ]; then
+    echo "page size $actual_page_size != expected $EXPECTED_PAGE_SIZE" >&2
+    adb logcat -d > "$out_dir/logcat.txt" 2>/dev/null || true
+    exit 1
+  fi
+fi
 
 groups="hook instrument destroy codepatch plt resolver near patch module_memory stress soak"
 overall=0

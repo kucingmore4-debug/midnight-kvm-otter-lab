@@ -164,7 +164,6 @@ struct NearMemoryAllocator {
     auto regions = ProcessRuntime::getMemoryLayout();
     for (int i = 0; i < regions.size(); ++i) {
       auto *region = &regions[i];
-      auto *prev_region = i > 0 ? &regions[i - 1] : nullptr;
       auto *next_region = i < regions.size() - 1 ? &regions[i + 1] : nullptr;
       if (!next_region)
         break;

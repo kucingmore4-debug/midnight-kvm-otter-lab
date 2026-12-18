@@ -43,3 +43,14 @@
 - Local rebuild after these fixes passed for all three ABIs plus host tests;
   ELF checks still report 22 exports and 16 KB load alignment per ABI.
   Emulator re-verification is pending the next CI run.
+
+- Emulator run 50409633243 still failed on API 30/34/36 after the first fix
+  batch. Artifacts showed instrument cases crashing (the x86_64 leave
+  trampoline lacked a caller return slot, corrupting the stack by 8 bytes),
+  self-hook recursing instead of failing cleanly, and hook/prologue/soak/
+  stress crashes consistent with allocator free-list overlap from rounding a
+  skipped prefix up into a live block. Fixes: dummy return slot on the leave
+  trampoline, self-hook rejection, and recycling only whole 16-byte chunks
+  of a skipped prefix. Symbol corpus + hook/instrument sweep tooling and a
+  16 KB page-size emulator leg (API 36 `google_apis_ps16k`, API 37 in the
+  full matrix) were added; re-verification pending CI.

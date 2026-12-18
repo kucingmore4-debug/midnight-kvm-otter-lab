@@ -73,7 +73,7 @@ struct InterceptRouting {
     features::arm_thumb_fix_addr(target);
     auto ret = dobby_patch_live_code((void *)target, (uint8_t *)trampoline_addr(), (uint32_t)trampoline_size(),
                                      (entry->addr & 1) != 0);
-    error |= (ret != 0);
+    error |= (ret == -1);
   }
 
   bool GenerateTrampoline() {

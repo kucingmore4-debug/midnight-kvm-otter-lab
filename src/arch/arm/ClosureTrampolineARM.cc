@@ -11,7 +11,8 @@
 using namespace zz;
 using namespace zz::arm;
 
-ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler) {
+ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler, bool leave) {
+  (void)leave;
   auto closure_tramp = new ClosureTrampoline(TRAMPOLINE_UNKNOWN, CodeMemBlock{}, carry_data, carry_handler);
 
   if (!closure_bridge_addr) {

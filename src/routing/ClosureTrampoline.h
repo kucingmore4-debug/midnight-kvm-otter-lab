@@ -17,12 +17,12 @@ struct ClosureTrampoline : Trampoline {
   }
 };
 
-ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler);
+ClosureTrampoline *GenerateClosureTrampoline(void *carry_data, void *carry_handler, bool leave = false);
 
 inline ClosureTrampoline *GenerateLeaveClosureTrampoline(Interceptor::Entry *entry) {
   auto handler = (void *)instrument_leave_dispatch;
   features::strip_code_pointer(handler);
-  return GenerateClosureTrampoline(entry, handler);
+  return GenerateClosureTrampoline(entry, handler, true);
 }
 
 inline ClosureTrampoline *GenerateInstrumentClosureTrampoline(Interceptor::Entry *entry) {

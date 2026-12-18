@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -28,7 +29,7 @@ static bool read_regions(Region **out_regions, size_t *out_count) {
     unsigned long start = 0;
     unsigned long end = 0;
     char perms[5] = {0};
-    if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3)
+    if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3 || end <= start)
       continue;
     if (count == capacity) {
       size_t new_capacity = capacity ? capacity * 2 : 256;
@@ -62,7 +63,12 @@ static bool read_regions(Region **out_regions, size_t *out_count) {
 }
 
 int page_size() {
-  static int size = (int)sysconf(_SC_PAGESIZE);
+  static int size = [] {
+    long value = sysconf(_SC_PAGESIZE);
+    if (value < 4096 || (value & (value - 1)) != 0)
+      return 4096;
+    return (int)value;
+  }();
   return size;
 }
 
@@ -86,7 +92,7 @@ int query_prot(const void *address) {
 bool save_prots(const void *address, size_t size, SavedProts *out) {
   out->items = nullptr;
   out->count = 0;
-  if (!address || size == 0)
+  if (!address || size == 0 || size - 1 > UINTPTR_MAX - (uintptr_t)address)
     return false;
   uintptr_t page = (uintptr_t)page_size();
   uintptr_t first = (uintptr_t)address & ~(page - 1);
@@ -124,6 +130,8 @@ bool set_range_prot(const void *address, size_t size, int prot) {
   if (!address || size == 0)
     return false;
   uintptr_t page = (uintptr_t)page_size();
+  if (size > UINTPTR_MAX - (uintptr_t)address - (page - 1))
+    return false;
   uintptr_t first = (uintptr_t)address & ~(page - 1);
   uintptr_t end = ((uintptr_t)address + size + page - 1) & ~(page - 1);
   return mprotect((void *)first, (size_t)(end - first), prot) == 0;

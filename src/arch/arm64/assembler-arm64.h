@@ -314,7 +314,7 @@ struct Assembler : AssemblerBase {
   }
 
   void ldr(Register rt, int64_t imm) {
-    LoadRegLiteralOp op;
+    LoadRegLiteralOp op = OPT_X(LDR, literal);
     switch (rt.type()) {
     case CPURegister::kRegister_32:
       op = OPT_W(LDR, literal);

@@ -70,9 +70,10 @@ struct Interceptor {
       target &= ~(addr_t)1;
 #endif
       int ret = dobby_patch_live_code((void *)target, origin_code_, (uint32_t)patched.size, (addr & 1) != 0);
-      if (ret == 0) {
+      if (ret == 0 || ret == -2) {
         operator delete(origin_code_);
         origin_code_ = nullptr;
+        return 0;
       }
       return ret;
     }

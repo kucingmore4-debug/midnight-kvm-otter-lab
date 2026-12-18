@@ -1166,8 +1166,8 @@ static stl::vector<RuntimeModule> get_process_map_with_linker_iterator() {
   return modules;
 }
 
-const stl::vector<MemRegion> &ProcessRuntime::getMemoryLayout() {
-  static stl::vector<MemRegion> regions;
+stl::vector<MemRegion> ProcessRuntime::getMemoryLayout() {
+  stl::vector<MemRegion> regions;
   static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
   pthread_mutex_lock(&lock);
   regions.clear();
@@ -1221,18 +1221,8 @@ const stl::vector<MemRegion> &ProcessRuntime::getMemoryLayout() {
   return regions;
 }
 
-const stl::vector<RuntimeModule> &ProcessRuntime::getModuleMap() {
-  static stl::vector<RuntimeModule> *modules = nullptr;
-  static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-  pthread_mutex_lock(&lock);
-  if (!modules)
-    modules = new stl::vector<RuntimeModule>();
-  modules->clear();
-  stl::vector<RuntimeModule> collected = get_process_map_with_linker_iterator();
-  for (size_t i = 0; i < collected.size(); i++)
-    modules->push_back(collected[i]);
-  pthread_mutex_unlock(&lock);
-  return *modules;
+stl::vector<RuntimeModule> ProcessRuntime::getModuleMap() {
+  return get_process_map_with_linker_iterator();
 }
 
 RuntimeModule ProcessRuntime::getModule(const char *name) {

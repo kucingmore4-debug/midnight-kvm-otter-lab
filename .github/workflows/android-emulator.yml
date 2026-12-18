@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       full_matrix:
-        description: Run API 30,31,33,34,35,36,37 instead of 30,34,36
+        description: Run full API matrix instead of PR matrix
         type: boolean
         default: false
   schedule:
@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[30,31,33,34,35,36,37]' || '[30,34,36]') }}
+        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[{"api":30,"target":"google_apis","page":4096},{"api":31,"target":"google_apis","page":4096},{"api":33,"target":"google_apis","page":4096},{"api":34,"target":"google_apis","page":4096},{"api":35,"target":"google_apis","page":4096},{"api":36,"target":"google_apis","page":4096},{"api":36,"target":"google_apis_ps16k","page":16384},{"api":37,"target":"google_apis_ps16k","page":16384}]' || '[{"api":30,"target":"google_apis","page":4096},{"api":34,"target":"google_apis","page":4096},{"api":36,"target":"google_apis","page":4096},{"api":36,"target":"google_apis_ps16k","page":16384}]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -58,17 +58,19 @@ jobs:
       - name: Run tier A tests on emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api-level }}
-          target: google_apis
+          api-level: ${{ matrix.api }}
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: bash tests/run_tier_a.sh build tier-a-results
+          script: EXPECTED_PAGE_SIZE=${{ matrix.page }} bash tests/run_tier_a.sh build tier-a-results && bash tests/run_corpus.sh build corpus-results
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tier-a-api-${{ matrix.api-level }}
-          path: tier-a-results
+          name: tier-a-api-${{ matrix.api }}-${{ matrix.target }}
+          path: |
+            tier-a-results
+            corpus-results
           if-no-files-found: ignore

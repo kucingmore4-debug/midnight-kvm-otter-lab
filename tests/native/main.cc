@@ -750,6 +750,83 @@ static bool case_patch_invalid() {
   return true;
 }
 
+
+static uint64_t prng_state = 0x9e3779b97f4a7c15ULL;
+static uint64_t prng_next() {
+  prng_state ^= prng_state << 13;
+  prng_state ^= prng_state >> 7;
+  prng_state ^= prng_state << 17;
+  return prng_state;
+}
+
+static bool case_patch_random_values() {
+  void *stub = patch_stub();
+  for (int i = 0; i < 200; i++) {
+    int value = (int)(uint32_t)prng_next();
+    CHECK(patchInt(stub, value) == 0, "random patch int %d", i);
+    CHECK(((int_fn)stub)(0) == value, "random patch int result %d", i);
+  }
+  for (int i = 0; i < 200; i++) {
+    uint32_t bits = (uint32_t)prng_next();
+    float value;
+    memcpy(&value, &bits, sizeof(value));
+    CHECK(patchFloat(stub, value) == 0, "random patch float %d", i);
+    CHECK(float_bits(((float_fn)stub)()) == bits, "random patch float bits %d", i);
+  }
+  for (int i = 0; i < 200; i++) {
+    uint64_t bits = prng_next();
+    double value;
+    memcpy(&value, &bits, sizeof(value));
+    CHECK(patchDouble(stub, value) == 0, "random patch double %d", i);
+    CHECK(double_bits(((double_fn)stub)()) == bits, "random patch double bits %d", i);
+  }
+#if defined(__LP64__)
+  for (int i = 0; i < 200; i++) {
+    long value = (long)prng_next();
+    CHECK(patchLong(stub, value) == 0, "random patch long %d", i);
+    CHECK(((long_fn)stub)() == value, "random patch long result %d", i);
+  }
+#endif
+  return true;
+}
+
+static bool case_memory_random_roundtrip() {
+  size_t page = page_size();
+  uint8_t *region = (uint8_t *)mmap(nullptr, page * 2, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  CHECK(region != MAP_FAILED, "mmap random region");
+  uint8_t pattern[256];
+  uint8_t out[256];
+  for (int i = 0; i < 200; i++) {
+    size_t size = 1 + (size_t)(prng_next() % sizeof(pattern));
+    size_t offset = (size_t)(prng_next() % (page * 2 - size));
+    for (size_t j = 0; j < size; j++)
+      pattern[j] = (uint8_t)prng_next();
+    CHECK(writeMemory(region + offset, pattern, size) == 0, "random write %d", i);
+    memset(out, 0, sizeof(out));
+    CHECK(readMemory(region + offset, out, size) == 0, "random read %d", i);
+    CHECK(memcmp(pattern, out, size) == 0, "random roundtrip %d", i);
+  }
+  munmap(region, page * 2);
+  return true;
+}
+
+static bool case_instrument_many_simultaneous() {
+  instrument_enter_calls = instrument_leave_calls = 0;
+  void *stubs[16];
+  for (int i = 0; i < 16; i++) {
+    stubs[i] = patch_stub();
+    CHECK(stubs[i] != nullptr, "many stub %d", i);
+    CHECK(DobbyInstrument(stubs[i], counting_callback) == 0, "many instrument %d", i);
+  }
+  for (int i = 0; i < 16; i++)
+    ((void_fn)stubs[i])();
+  CHECK(instrument_enter_calls == 16, "many enter %d", instrument_enter_calls);
+  CHECK(instrument_leave_calls == 16, "many leave %d", instrument_leave_calls);
+  for (int i = 0; i < 16; i++)
+    CHECK(DobbyDestroy(stubs[i]) == 0, "many destroy %d", i);
+  return true;
+}
+
 static bool case_module_base_size() {
   void *base = moduleBase("libfixture.so");
   size_t size = moduleSize("libfixture.so");
@@ -988,6 +1065,7 @@ static const Case kCases[] = {
     {"instrument", "instrument.float_reg", true, case_instrument_float},
     {"instrument", "instrument.null", true, case_instrument_null},
     {"instrument", "instrument.recursion", true, case_instrument_recursion},
+    {"instrument", "instrument.many_simultaneous", true, case_instrument_many_simultaneous},
     {"destroy", "destroy.restores_bytes_and_behavior", true, case_destroy_restores},
     {"destroy", "destroy.unknown_and_null", true, case_destroy_unknown},
     {"destroy", "destroy.then_rehook", true, case_destroy_rehook},
@@ -1008,11 +1086,13 @@ static const Case kCases[] = {
     {"patch", "patch.float_double", true, case_patch_float_double},
     {"patch", "patch.void_repatch", true, case_patch_void_repatch},
     {"patch", "patch.invalid_targets", true, case_patch_invalid},
+    {"patch", "patch.random_values", true, case_patch_random_values},
     {"module_memory", "module.base_size", true, case_module_base_size},
     {"module_memory", "memory.read_write_roundtrip", true, case_memory_roundtrip},
     {"module_memory", "memory.invalid_ranges", true, case_memory_invalid},
     {"module_memory", "memory.cross_page_ok", true, case_memory_cross_page},
     {"module_memory", "isvalid.basic", true, case_is_valid_pointer},
+    {"module_memory", "memory.random_roundtrip", true, case_memory_random_roundtrip},
     {"stress", "stress.hook_destroy_threads", true, case_stress_hook_destroy},
     {"soak", "soak.hook_destroy_loop", true, case_soak_hook_destroy},
 };

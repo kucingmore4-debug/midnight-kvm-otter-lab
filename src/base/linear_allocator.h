@@ -1,6 +1,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <stdlib.h>
 #include <sys/types.h>
 
 #include "base/logging.h"
@@ -15,7 +16,7 @@
 
 #define macro_assert(x)                                                                                                \
   if (!(x)) {                                                                                                          \
-    *(int *)0x41414141 = 0;                                                                                            \
+    abort();                                                                                                           \
   }
 
 struct simple_linear_allocator_t {
@@ -111,9 +112,11 @@ public:
       return;
     uint8_t *old = cursor();
     size = (uint32_t)(target - buffer);
-    uint32_t gap = (uint32_t)(target - old);
-    if (gap >= 16)
-      free(old, gap);
+    // Only recycle whole 16-byte chunks; rounding would overlap target.
+    uintptr_t begin = ALIGN_CEIL((uintptr_t)old, 16);
+    uintptr_t end = (uintptr_t)target & ~(uintptr_t)15;
+    if (end >= begin + 16)
+      free((uint8_t *)begin, (uint32_t)(end - begin));
   }
 
   uint8_t *cursor() {
@@ -291,25 +294,6 @@ struct linear_allocator_t {
   }
 
   void status() {
-    return;
-    uint32_t used_data_size = 0;
-    uint32_t used_block_count = 0;
-    uint32_t freed_data_size = 0;
-    uint32_t freed_block_count = 0;
-    for (uint8_t *cursor = buffer; cursor < buffer + buffer_size;) {
-      auto *block = (mem_block_t *)cursor;
-      if (block->is_used()) {
-        used_data_size += block->data_size();
-        used_block_count++;
-      } else if (block->is_freed()) {
-        freed_data_size += block->data_size();
-        freed_block_count++;
-      }
-
-      cursor += block->block_size();
-    }
-    DEBUG_LOG("status: used_data_size=%u, used_block_count=%u, freed_data_size=%u, freed_block_count=%u",
-              used_data_size, used_block_count, freed_data_size, freed_block_count);
   }
 };
 

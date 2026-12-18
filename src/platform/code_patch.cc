@@ -264,17 +264,18 @@ static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_si
     memcpy(address, buffer, buffer_size);
   ClearCache(address, (void *)((uintptr_t)address + buffer_size));
   if (!compat::restore_prots(&saved))
-    return -1;
+    return -2; // Bytes written; only protection restore failed.
   return 0;
 }
 
 PUBLIC int DobbyCodePatch(void *address, uint8_t *buffer, uint32_t buffer_size) {
 #if defined(__arm__)
   // No ARM/Thumb info here; hook path knows mode.
-  return patch_common(address, buffer, buffer_size, false, false);
+  int ret = patch_common(address, buffer, buffer_size, false, false);
 #else
-  return patch_common(address, buffer, buffer_size, true, false);
+  int ret = patch_common(address, buffer, buffer_size, true, false);
 #endif
+  return ret == 0 ? 0 : -1;
 }
 
 int dobby_patch_live_code(void *address, const uint8_t *buffer, uint32_t buffer_size, bool thumb) {

@@ -108,7 +108,7 @@
 
 extern "C" __attribute__((weak)) void *dlvsym(void *, const char *, const char *);
 
-static const size_t kMaxSymbol = 128;
+static const size_t kMaxSymbol = 512;
 static const size_t kMaxEntries = 512;
 static const size_t kMaxCandidates = 512;
 
@@ -163,6 +163,13 @@ static bool str_eq(const char *a, const char *b) {
   return a[i] == b[i];
 }
 
+static bool str_eq_bounded(const char *a, size_t a_len, const char *b) {
+  size_t i = 0;
+  while (i < a_len && a[i] && a[i] == b[i])
+    i++;
+  return i < a_len && a[i] == '\0' && b[i] == '\0';
+}
+
 static bool str_ends_with(const char *s, const char *suffix) {
   size_t n = str_len(s), m = str_len(suffix);
   if (m > n)
@@ -212,7 +219,11 @@ static bool range_in_module(const DynInfo &info, uintptr_t addr, size_t size) {
     const ElfW(Phdr) &ph = info.phdr[i];
     if (ph.p_type != PT_LOAD)
       continue;
+    if (ph.p_vaddr > UINTPTR_MAX - info.load_bias)
+      continue;
     uintptr_t start = info.load_bias + ph.p_vaddr;
+    if (ph.p_memsz > UINTPTR_MAX - start)
+      continue;
     uintptr_t end = start + ph.p_memsz;
     if (addr >= start && addr + size <= end && addr + size >= addr)
       return true;
@@ -410,7 +421,13 @@ static const char *version_name(const DynInfo &info, size_t sym_index) {
       if (va->vna_other == want) {
         if (va->vna_name >= info.strsz)
           return nullptr;
-        return info.strtab + va->vna_name;
+        const char *name = info.strtab + va->vna_name;
+        size_t remaining = info.strsz - va->vna_name;
+        for (size_t k = 0; k < remaining; k++) {
+          if (name[k] == '\0')
+            return name;
+        }
+        return nullptr;
       }
       if (va->vna_next == 0)
         break;
@@ -501,25 +518,25 @@ static size_t free_entries() {
   return n;
 }
 
-static bool write_slot(uintptr_t slot, uintptr_t value) {
+static int write_slot(uintptr_t slot, uintptr_t value) {
   compat::SavedProts saved;
   if (!compat::save_prots((void *)slot, sizeof(void *), &saved))
-    return false;
+    return -1;
   int prot = saved.count > 0 ? saved.items[0].prot : 0;
   if (prot == 0) {
     compat::free_saved(&saved);
-    return false;
+    return -1;
   }
   bool need_mprotect = !(prot & PROT_WRITE);
   if (need_mprotect && !compat::set_range_prot((void *)slot, sizeof(void *), prot | PROT_WRITE)) {
     compat::free_saved(&saved);
-    return false;
+    return -1;
   }
   __atomic_store_n((uintptr_t *)slot, value, __ATOMIC_RELEASE);
   if (need_mprotect)
-    return compat::restore_prots(&saved);
+    return compat::restore_prots(&saved) ? 0 : -2;
   compat::free_saved(&saved);
-  return true;
+  return 0;
 }
 
 struct CollectResult {
@@ -540,7 +557,7 @@ static void consider_reloc(const RuntimeModule &module, const DynInfo &info, con
   const ElfW(Sym) &sym = info.symtab[r_sym];
   if (sym.st_name >= info.strsz)
     return;
-  if (!str_eq(info.strtab + sym.st_name, symbol_name))
+  if (!str_eq_bounded(info.strtab + sym.st_name, info.strsz - sym.st_name, symbol_name))
     return;
   if (r_offset > UINTPTR_MAX - info.load_bias)
     return;
@@ -687,7 +704,7 @@ PUBLIC int DobbyImportTableReplace(const char *image_name, const char *symbol_na
     if (result.corrupt || !result.found_any || result.already_hooked || result.unresolvable || candidate_count == 0)
       return -1;
   } else {
-    const stl::vector<RuntimeModule> &modules = ProcessRuntime::getModuleMap();
+    auto modules = ProcessRuntime::getModuleMap();
     size_t module_count = modules.size();
     for (size_t i = 0; i < module_count; i++) {
       RuntimeModule module = modules[i];
@@ -705,15 +722,12 @@ PUBLIC int DobbyImportTableReplace(const char *image_name, const char *symbol_na
   size_t written = 0;
   void *first_original = nullptr;
   for (size_t i = 0; i < candidate_count; i++) {
-    if (!write_slot(candidates[i].slot, (uintptr_t)fake_func)) {
-      if (single) {
-        for (size_t j = 0; j < i; j++) {
-          if (candidates[j].slot != 0)
-            write_slot(candidates[j].slot, candidates[j].current);
-        }
-        return -1;
+    if (write_slot(candidates[i].slot, (uintptr_t)fake_func) == -1) {
+      for (size_t j = 0; j < i; j++) {
+        if (candidates[j].slot != 0)
+          write_slot(candidates[j].slot, candidates[j].current);
       }
-      continue;
+      return -1;
     }
     register_candidate(candidates[i], symbol_name);
     if (written == 0)
@@ -750,7 +764,7 @@ PUBLIC int DobbyImportTableRestore(const char *image_name, const char *symbol_na
     if (image_name && g_entries[i].load_bias != want_bias)
       continue;
     matched++;
-    if (write_slot(g_entries[i].slot, g_entries[i].saved)) {
+    if (write_slot(g_entries[i].slot, g_entries[i].saved) != -1) {
       g_entries[i].used = false;
       restored++;
     }

@@ -26,9 +26,9 @@ struct MemRegion : MemRange {
 
 class ProcessRuntime {
 public:
-  static const stl::vector<MemRegion> &getMemoryLayout();
+  static stl::vector<MemRegion> getMemoryLayout();
 
-  static const stl::vector<RuntimeModule> &getModuleMap();
+  static stl::vector<RuntimeModule> getModuleMap();
 
   static RuntimeModule getModule(const char *name);
 };

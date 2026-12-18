@@ -14,6 +14,12 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
   features::strip_code_pointer(fake_func);
   addr_t target = (addr_t)address;
   features::arm_thumb_fix_addr(target);
+  addr_t fake = (addr_t)fake_func;
+  features::arm_thumb_fix_addr(fake);
+  if (fake == target) {
+    ERROR_LOG("self hook rejected.");
+    return -1;
+  }
 
   DEBUG_LOG("----- [DobbyHook: %p] -----", address);
 

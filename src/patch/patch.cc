@@ -452,7 +452,8 @@ static int apply_patch(void *address, int kind, uint64_t bits) {
 #endif
   if (!range_mapped((void *)target, size, PROT_EXEC))
     return -1;
-  return dobby_patch_live_code((void *)target, buf, size, thumb);
+  int ret = dobby_patch_live_code((void *)target, buf, size, thumb);
+  return ret == 0 ? 0 : -1;
 }
 
 static const char *base_name(const char *path) {
@@ -469,7 +470,7 @@ static bool module_matches(const RuntimeModule &module, const char *query) {
 static bool find_module(const char *module, RuntimeModule *out) {
   if (!module || module[0] == '\0')
     return false;
-  const stl::vector<RuntimeModule> &modules = ProcessRuntime::getModuleMap();
+  auto modules = ProcessRuntime::getModuleMap();
   for (size_t i = 0; i < modules.size(); i++) {
     if (modules[i].load_bias && module_matches(modules[i], module)) {
       *out = modules[i];
@@ -493,7 +494,8 @@ static bool find_module(const char *module, RuntimeModule *out) {
 static bool module_range(const RuntimeModule &module, void **out_base, size_t *out_size) {
   if (!module.phdr || module.phnum == 0 || !module.load_bias)
     return false;
-  if (!range_mapped(module.phdr, (size_t)module.phnum * sizeof(ElfW(Phdr)), PROT_READ))
+  if (module.phnum > 4096 ||
+      !range_mapped(module.phdr, (size_t)module.phnum * sizeof(ElfW(Phdr)), PROT_READ))
     return false;
   const ElfW(Phdr) *phdr = (const ElfW(Phdr) *)module.phdr;
   uintptr_t min_vaddr = UINTPTR_MAX;
@@ -503,6 +505,8 @@ static bool module_range(const RuntimeModule &module, void **out_base, size_t *o
       continue;
     if ((uintptr_t)phdr[i].p_vaddr < min_vaddr)
       min_vaddr = (uintptr_t)phdr[i].p_vaddr;
+    if ((uintptr_t)phdr[i].p_memsz > UINTPTR_MAX - (uintptr_t)phdr[i].p_vaddr)
+      return false;
     uintptr_t end = (uintptr_t)phdr[i].p_vaddr + (uintptr_t)phdr[i].p_memsz;
     if (end > max_end)
       max_end = end;
@@ -511,7 +515,11 @@ static bool module_range(const RuntimeModule &module, void **out_base, size_t *o
     return false;
   uintptr_t page = (uintptr_t)compat::page_size();
   uintptr_t start = min_vaddr & ~(page - 1);
+  if (max_end > UINTPTR_MAX - (page - 1))
+    return false;
   uintptr_t end = (max_end + page - 1) & ~(page - 1);
+  if (start > UINTPTR_MAX - (uintptr_t)module.load_bias)
+    return false;
   *out_base = (void *)((uintptr_t)module.load_bias + start);
   *out_size = (size_t)(end - start);
   return true;
@@ -577,7 +585,7 @@ PUBLIC int readMemory(void *address, void *buffer, size_t size) {
   compat::SavedProts saved;
   if (!compat::make_target_readable((void *)untag(address), size, &saved))
     return -1;
-  memcpy(buffer, address, size);
+  memmove(buffer, address, size);
   if (saved.items && !compat::restore_prots(&saved))
     return -1;
   return 0;
@@ -609,7 +617,7 @@ PUBLIC int writeMemory(void *address, const void *buffer, size_t size) {
       return -1;
     }
   }
-  memcpy(address, buffer, size);
+  memmove(address, buffer, size);
   ClearCache((void *)untag(address), (void *)(untag(address) + size));
   if (!compat::restore_prots(&saved))
     return -1;
@@ -620,5 +628,5 @@ PUBLIC bool isValidPointer(void *address) {
   if (!address)
     return false;
   int prot = compat::query_prot((void *)untag(address));
-  return prot >= 0 && (prot & PROT_READ) != 0;
+  return prot > 0;
 }
