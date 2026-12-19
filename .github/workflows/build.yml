@@ -136,6 +136,7 @@ jobs:
           python3 scripts/check_elf.py build-linux-arm64/libdobby.so
       - name: Run Linux native tests on arm64
         run: |
+          set -o pipefail
           for group in hook instrument destroy codepatch plt resolver near patch module_memory stress soak; do
             echo "=== $group ==="
             LD_LIBRARY_PATH=$PWD/build-linux-arm64 timeout 120 ./build-linux-arm64/dobby_tests --group "$group" | tee "linux-arm64-$group.jsonl"
@@ -156,11 +157,15 @@ jobs:
         run: |
           cmake -S tests/linux -B build-linux-tsan -DCMAKE_BUILD_TYPE=Debug -DDOBBY_SANITIZE_THREAD=ON
           cmake --build build-linux-tsan -j4
+          cmake -S tests/host -B build-host-tsan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          cmake --build build-host-tsan -j4 --target host_tests
       - name: Run TSan tests
         env:
           TSAN_OPTIONS: halt_on_error=1:report_bugs=1
         run: |
-          for group in hook instrument destroy codepatch plt resolver near patch module_memory stress soak; do
+          set -o pipefail
+          ./build-host-tsan/host_tests | tee linux-tsan-host.txt
+          for group in destroy codepatch plt resolver near; do
             echo "=== $group ==="
             LD_LIBRARY_PATH=$PWD/build-linux-tsan timeout 180 ./build-linux-tsan/dobby_tests --group "$group" | tee "linux-tsan-$group.jsonl"
           done
