@@ -56,7 +56,7 @@ static void drain_window() {
 // Entrants trap on an int3 gate and yield instead of spinning in place, so
 // threads already inside the patch window can run and exit during drain.
 static volatile uintptr_t g_trap_gate_addr = 0;
-static volatile int __atomic_store_n(&g_trap_gate_done, 1, __ATOMIC_SEQ_CST);
+static volatile int g_trap_gate_done = 1;
 static struct sigaction g_prev_trap_action;
 static pthread_once_t g_trap_once = PTHREAD_ONCE_INIT;
 static pthread_mutex_t g_live_patch_mutex = PTHREAD_MUTEX_INITIALIZER;
