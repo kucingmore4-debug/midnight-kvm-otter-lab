@@ -18,11 +18,12 @@
 #include <sys/user.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#include <sys/syscall.h>
 #endif
 
 static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_size, bool live, bool thumb);
 
-// Let threads in patch window exit; not a guarantee. 25 ms balances
+// Let threads in patch window exit; not a guarantee. 2 ms balances
 // stress robustness against hook latency; unpublished buffers skip this.
 static void drain_window() {
   // Single-threaded patching needs no drain; this keeps soak/corpus fast.
@@ -43,7 +44,7 @@ static void drain_window() {
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     int64_t elapsed_us = (int64_t)(now.tv_sec - start.tv_sec) * 1000000 + (now.tv_nsec - start.tv_nsec) / 1000;
-    if (elapsed_us >= 25000)
+    if (elapsed_us >= 2000)
       break;
     struct timespec pause_ts = {0, 100000};
     nanosleep(&pause_ts, nullptr);
@@ -154,12 +155,107 @@ static bool patch_with_threads_suspended(uint8_t *addr, const uint8_t *buf, uint
   return false;
 }
 
+
+// Cooperative parking: SIGUSR1 handler parks threads outside the patch
+// window; threads inside return immediately so the patcher can retry.
+// This works where ptrace attach is denied by seccomp/SELinux.
+static volatile int g_park_active = 0;
+static volatile int g_park_release = 1;
+static volatile int g_parked_count = 0;
+static volatile uintptr_t g_park_addr = 0;
+static volatile uint32_t g_park_size = 0;
+static struct sigaction g_prev_usr1_action;
+
+static void park_handler(int sig, siginfo_t *info, void *uc) {
+  if (!g_park_active) {
+    if (g_prev_usr1_action.sa_flags & SA_SIGINFO) {
+      if (g_prev_usr1_action.sa_sigaction)
+        g_prev_usr1_action.sa_sigaction(sig, info, uc);
+    } else if (g_prev_usr1_action.sa_handler && g_prev_usr1_action.sa_handler != SIG_DFL &&
+               g_prev_usr1_action.sa_handler != SIG_IGN) {
+      g_prev_usr1_action.sa_handler(sig);
+    }
+    return;
+  }
+  ucontext_t *ctx = (ucontext_t *)uc;
+  uintptr_t rip = (uintptr_t)ctx->uc_mcontext.gregs[REG_RIP];
+  if (rip >= g_park_addr && rip < g_park_addr + g_park_size)
+    return;
+  __atomic_add_fetch(&g_parked_count, 1, __ATOMIC_SEQ_CST);
+  while (!g_park_release)
+    sched_yield();
+  __atomic_sub_fetch(&g_parked_count, 1, __ATOMIC_SEQ_CST);
+}
+
+static bool park_other_threads(uint8_t *addr, uint32_t size) {
+  for (int attempt = 0; attempt < 100; attempt++) {
+    int tids[1024];
+    int count = 0;
+    DIR *dir = opendir("/proc/self/task");
+    if (!dir)
+      return false;
+    struct dirent *entry;
+    while ((entry = readdir(dir)) != nullptr) {
+      int tid = atoi(entry->d_name);
+      if (tid > 0 && tid != (int)gettid() && count < 1024)
+        tids[count++] = tid;
+    }
+    closedir(dir);
+    if (count == 0)
+      return true;
+    g_park_addr = (uintptr_t)addr;
+    g_park_size = size;
+    g_park_release = 0;
+    g_parked_count = 0;
+    g_park_active = 1;
+    int expected = 0;
+    for (int i = 0; i < count; i++) {
+      if (syscall(SYS_tgkill, getpid(), tids[i], SIGUSR1) == 0)
+        expected++;
+    }
+    bool parked = false;
+    for (int i = 0; i < 200; i++) {
+      if (__atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) >= expected) {
+        parked = true;
+        break;
+      }
+      struct timespec pause_ts = {0, 100000};
+      nanosleep(&pause_ts, nullptr);
+    }
+    if (parked)
+      return true; // Caller patches, then calls release_parked_threads().
+    g_park_release = 1;
+    for (int i = 0; i < 200 && __atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) > 0; i++) {
+      struct timespec pause_ts = {0, 100000};
+      nanosleep(&pause_ts, nullptr);
+    }
+    g_park_active = 0;
+    struct timespec pause_ts = {0, 1000000};
+    nanosleep(&pause_ts, nullptr);
+  }
+  return false;
+}
+
+static void release_parked_threads() {
+  g_park_release = 1;
+  for (int i = 0; i < 1000 && __atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) > 0; i++) {
+    struct timespec pause_ts = {0, 100000};
+    nanosleep(&pause_ts, nullptr);
+  }
+  g_park_active = 0;
+}
+
 static void install_trap_gate() {
   struct sigaction action = {};
   action.sa_sigaction = trap_gate_handler;
   action.sa_flags = SA_SIGINFO;
   sigemptyset(&action.sa_mask);
   sigaction(SIGTRAP, &action, &g_prev_trap_action);
+  struct sigaction park_action = {};
+  park_action.sa_sigaction = park_handler;
+  park_action.sa_flags = SA_SIGINFO;
+  sigemptyset(&park_action.sa_mask);
+  sigaction(SIGUSR1, &park_action, &g_prev_usr1_action);
 }
 #endif
 
@@ -368,10 +464,13 @@ static void write_live(uint8_t *addr, const uint8_t *buf, uint32_t size, bool th
     __atomic_store_n(addr, (uint8_t)0xcc, __ATOMIC_SEQ_CST);
     __sync_synchronize();
     drain_window();
+    bool parked = park_other_threads(addr, size);
     memcpy(addr + 1, buf + 1, size - 1);
     __sync_synchronize();
     __atomic_store_n(addr, buf[0], __ATOMIC_SEQ_CST);
     __sync_synchronize();
+    if (parked)
+      release_parked_threads();
     g_trap_gate_done = 1;
     __atomic_store_n(&g_trap_gate_addr, (uintptr_t)0, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&g_live_patch_mutex);
