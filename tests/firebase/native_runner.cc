@@ -1,6 +1,7 @@
 #include <jni.h>
 
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +46,14 @@ extern "C" JNIEXPORT jstring JNICALL Java_lab_dobby_firebase_TierATest_nativeRun
   // live-patch parking makes stress/soak slower; assertions are unchanged.
   if (!getenv("DOBBY_CASE_TIMEOUT_MS"))
     setenv("DOBBY_CASE_TIMEOUT_MS", "180000", 1);
+  // ART threads may inherit a mask blocking the x86_64 live-patch park
+  // signal; unblock it here so forked case children and their worker
+  // threads can park cooperatively.
+  sigset_t set;
+  sigemptyset(&set);
+  sigaddset(&set, SIGUSR1);
+  sigaddset(&set, SIGTRAP);
+  pthread_sigmask(SIG_UNBLOCK, &set, nullptr);
 
   int pipefd[2];
   if (pipe(pipefd) != 0)
