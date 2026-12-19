@@ -174,3 +174,89 @@ jobs:
             arm-results
             arm-tier-a-results
           if-no-files-found: ignore
+
+  macos-arm64:
+    needs: build-tests
+    runs-on: macos-14
+    timeout-minutes: 50
+    env:
+      API: ${{ inputs.api || '34' }}
+      ABI: ${{ inputs.abi || 'arm64-v8a' }}
+      TARGET: ${{ inputs.target || 'google_apis' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-tests
+          path: build
+      - name: Runner diagnostics
+        run: |
+          mkdir -p arm-results
+          {
+            echo "== uname =="; uname -a; uname -m
+            echo "== cpu =="; sysctl -n machdep.cpu.brand_string || true
+            echo "== hypervisor =="; sysctl kern.hv_support || true
+            echo "== pagesize =="; getconf PAGESIZE || true
+            echo "== java =="; java -version 2>&1 || true
+            echo "ANDROID_HOME=$ANDROID_HOME"
+            ls "$ANDROID_HOME" || true
+          } | tee arm-results/macos-diagnostics.txt
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+      - name: Install emulator and ARM system image
+        run: |
+          set -o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          image="system-images;android-${API};${TARGET};${ABI}"
+          echo "requested image: $image" | tee arm-results/image.txt
+          sdkmanager --install "platform-tools" "emulator" "$image" 2>&1 | tail -5
+          file "$ANDROID_HOME/emulator/emulator" || true
+          emulator -accel-check || true
+          emulator -version || true
+      - name: Create AVD and boot
+        run: |
+          set -x
+          echo no | avdmanager create avd -n armtest -k "system-images;android-${API};${TARGET};${ABI}" -d pixel_6 --force
+          nohup emulator -avd armtest -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect -port 5554 > arm-results/emulator.log 2>&1 &
+          echo $! > arm-results/emulator.pid
+          adb wait-for-device || true
+          deadline=$(( $(date +%s) + 20 * 60 ))
+          booted=""
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if ! kill -0 "$(cat arm-results/emulator.pid)" 2>/dev/null; then
+              echo "EMULATOR PROCESS DIED" | tee arm-results/boot.txt
+              tail -50 arm-results/emulator.log
+              exit 1
+            fi
+            val=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)
+            echo "$(date +%T) boot_completed=$val"
+            if [ "$val" = "1" ]; then booted=1; break; fi
+            sleep 15
+          done
+          if [ -z "$booted" ]; then
+            echo "BOOT TIMEOUT" | tee arm-results/boot.txt
+            tail -50 arm-results/emulator.log
+            exit 1
+          fi
+          echo "BOOT OK" | tee arm-results/boot.txt
+          {
+            echo "ro.product.cpu.abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+            echo "ro.product.cpu.abilist=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+            echo "ro.build.version.sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "ro.build.version.release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+            echo "ro.product.model=$(adb shell getprop ro.product.model | tr -d '\r')"
+            echo "PAGE_SIZE=$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+            echo "uname=$(adb shell uname -a | tr -d '\r')"
+          } | tee arm-results/device.txt
+      - name: Run tier A tests on ARM emulator
+        run: bash tests/run_tier_a.sh build arm-tier-a-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-arm64-results-api${{ inputs.api || '34' }}
+          path: |
+            arm-results
+            arm-tier-a-results
+          if-no-files-found: ignore
