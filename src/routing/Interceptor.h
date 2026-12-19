@@ -103,6 +103,17 @@ struct Interceptor {
     return nullptr;
   }
 
+  bool overlaps(addr_t addr, size_t size = 32) {
+    addr_t start = normalize(addr);
+    for (auto *entry : entries) {
+      addr_t entry_start = normalize(entry->patched.addr());
+      addr_t entry_end = entry_start + entry->patched.size;
+      if (start < entry_end && entry_start < start + size)
+        return true;
+    }
+    return false;
+  }
+
   Entry *remove(addr_t addr) {
     for (auto iter = entries.begin(); iter != entries.end(); iter++) {
       Entry *entry = *iter;

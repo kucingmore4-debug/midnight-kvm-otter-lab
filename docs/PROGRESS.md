@@ -129,3 +129,9 @@
   APK. Cooperative thread parking during x64 live patching fixed the
   intermittent stress crash. Build run 50417157250 and fuzz run
   50417157319 also passed.
+
+- Full matrix run 50418579938: API 30, 31, 33, 34, 35, 36, and API 36
+  16 KB passed tier A + corpus + tier B. API 37.0 passed tier A and
+  corpus resolution (libc 1474 symbols, mismatch 0) but instrument sweep
+  crashed on `call_once`, another pthread primitive the machinery uses;
+  it is now on the sweep deny-list.

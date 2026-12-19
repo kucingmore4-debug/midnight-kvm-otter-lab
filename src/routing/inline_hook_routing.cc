@@ -16,6 +16,12 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
   features::arm_thumb_fix_addr(target);
   addr_t fake = (addr_t)fake_func;
   features::arm_thumb_fix_addr(fake);
+#if defined(__aarch64__)
+  if ((target & 3) != 0 || (fake & 3) != 0) {
+    ERROR_LOG("misaligned arm64 target or fake.");
+    return -1;
+  }
+#endif
   if (fake == target) {
     ERROR_LOG("self hook rejected.");
     return -1;
@@ -23,7 +29,7 @@ PUBLIC int DobbyHook(void *address, void *fake_func, void **out_origin_func) {
 
   DEBUG_LOG("----- [DobbyHook: %p] -----", address);
 
-  if (gInterceptor.find(target)) {
+  if (gInterceptor.overlaps(target)) {
     ERROR_LOG("%p already been hooked.", address);
     return -1;
   }

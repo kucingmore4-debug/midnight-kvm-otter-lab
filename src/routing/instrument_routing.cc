@@ -14,9 +14,15 @@ PUBLIC int DobbyInstrument(void *address, dobby_instrument_callback_t pre_handle
   addr_t target = (addr_t)address;
   features::arm_thumb_fix_addr(target);
 
+#if defined(__aarch64__)
+  if ((target & 3) != 0) {
+    ERROR_LOG("misaligned arm64 target.");
+    return -1;
+  }
+#endif
   DEBUG_LOG("----- [DobbyInstrument: %p] -----", address);
 
-  if (gInterceptor.find(target)) {
+  if (gInterceptor.overlaps(target)) {
     ERROR_LOG("%p already been instrumented.", address);
     return -1;
   }

@@ -98,7 +98,7 @@ static int wait_child(pid_t pid) {
 static bool sweep_denied(const char *name) {
   static const char *denied[] = {
       "__read_chk", "__strlen_chk", "aligned_alloc", "android_fdsan_exchange_owner_tag",
-      "calloc", "fopen", "fopen64", "free", "getdelim", "getline", "gettid", "malloc", "memalign",
+      "call_once", "calloc", "fopen", "fopen64", "free", "getdelim", "getline", "gettid", "malloc", "memalign",
       "memchr", "memcpy", "memmove", "memset", "open", "open64", "opendir", "posix_memalign",
       "pthread_mutex_destroy", "pthread_mutex_init", "pthread_mutex_lock",
       "pthread_mutex_trylock", "pthread_mutex_unlock", "pthread_once", "pvalloc",

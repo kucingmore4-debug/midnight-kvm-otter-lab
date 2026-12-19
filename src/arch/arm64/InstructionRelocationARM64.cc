@@ -190,7 +190,7 @@ int relo_ctx_t::relocate(bool branch) {
       _ Mov(X(rd), dst);
     } else if (inst_is_b_cond(inst) || inst_is_compare_b(inst) || inst_is_test_b(inst)) {
       bool is_test = inst_is_test_b(inst);
-      if (inst_is_b_cond(inst) && (bits(inst, 0, 3) == 0xf || bit(inst, 24)))
+      if (inst_is_b_cond(inst) && (bits(inst, 0, 3) == 0xf || bit(inst, 4)))
         return -1;
       int64_t offset = is_test ? decode_imm14_offset(inst) : decode_imm19_offset(inst);
       addr_t dst = origin_cursor() + offset;
