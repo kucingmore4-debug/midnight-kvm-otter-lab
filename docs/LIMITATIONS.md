@@ -30,7 +30,7 @@
   runtime is therefore not proven. Fixes for all five failures are
   prepared on branch `fix-armeabi-v7a`; a physical re-run is still
   required. Still unproven:
-  armeabi-v7a runtime, physical arm64 outside API 34-36,
+  physical armeabi-v7a outside Galaxy S22 API 36 (proven there 2026-12-19, 46/46, matrix 5798609097774813823), physical arm64 outside API 34-36,
   PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
   (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but
   creating a results bucket failed without billing and the first CI

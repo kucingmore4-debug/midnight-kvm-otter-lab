@@ -338,3 +338,13 @@
   cases with IT/ITE, ldr+add-pc, and split-Thumb-2 coverage. Physical re-run on the
   Galaxy S22 (SC-51C) API 36 is still required; armeabi-v7a remains
   unproven until it passes.
+
+- Physical armeabi-v7a proof (2026-12-19): after the Thumb/float
+  fixes merged at `e6b85ac`, the same Spark console instrumentation
+  upload was re-run on the same physical Galaxy S22 (`SC-51C`),
+  API 36, with APKs from CI run 50449449957. Result: passed in
+  1m 32s; logcat `run_start` abi armeabi-v7a api 36 page_size 4096,
+  `run_end` selected/pass 46, fail/crash/skip 0. Matrix:
+  https://console.firebase.google.com/project/midnight-kvm-otter-lab/testlab/histories/bh.bd5d595208e8f52c/matrices/5798609097774813823/details
+  Tier A is now proven on physical arm64-v8a (Pixel 8 API 34/35/36)
+  and physical armeabi-v7a (Galaxy S22 API 36).
