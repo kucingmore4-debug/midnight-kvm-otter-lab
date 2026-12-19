@@ -187,12 +187,14 @@
   1,039,667 (x86_64 relocation) to 909,113,141 (x86 decoder), with no
   crash findings in the final round.
 - Full emulator matrix run 50423834986 passed all eight legs: API 30,
-  31, 33, 34, 35, 36, API 36 16 KB, and API 37.0. A final full-matrix
-  rerun is required after the documentation commit before merge.
+  31, 33, 34, 35, 36, API 36 16 KB, and API 37.0. Final full-matrix
+  run 50426066252 at commit 4befb0c also passed all eight legs.
 - Audit round 1 found masked Linux test failures from missing
   `pipefail`, an arm64 fixture return-address bug, and the trap-gate
-  race above; all were fixed and rerun. Audit round 2 must recheck the
-  final diff, headers, exports, alignment, sizes, and docs before merge.
+  race above; all were fixed and rerun. Audit round 2 rechecked the
+  final diff, frozen header hashes, 22 exports, 16 KB load alignment,
+  library sizes, TODO/FIXME scan, and docs against CI runs; no new
+  findings remained before merge.
 - Android builds in run 50425346253 reported exactly 22 exports and
   16,384-byte load alignment for every ABI. Release `libdobby.so` sizes
   were about 1.1M (arm64-v8a), 1.1M (armeabi-v7a), and 1016K (x86_64).

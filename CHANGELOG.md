@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.2.0
 
 - Added pure ELF/maps parsers and expanded host characterization tests.
 - Added Capstone/Unicorn relocation equivalence oracle for arm64, ARM,
