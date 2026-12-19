@@ -296,3 +296,11 @@
   before running. Still unproven: armeabi-v7a runtime, physical
   arm64 on other API levels, PAC/BTI/MTE enforcement, 16 KB arm64
   hardware, Android 18.
+
+- Physical arm64 API 34/35 (2026-12-19): same Spark console
+  instrumentation upload, single matrix 7633583855990349287 with two
+  physical Pixel 8 (`shiba`) executions. API 34 passed in 1m 25s and
+  API 35 passed in 2m 13s; both logcat `run_start` abi arm64-v8a
+  page_size 4096 and `run_end` selected/pass 46, fail/crash/skip 0.
+  Physical arm64 tier A is now proven on API 34, 35, and 36.
+  Matrix: https://console.firebase.google.com/project/midnight-kvm-otter-lab/testlab/histories/bh.bd5d595208e8f52c/matrices/7633583855990349287/details

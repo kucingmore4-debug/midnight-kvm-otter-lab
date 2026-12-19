@@ -17,12 +17,12 @@
   emulator build forces HVF for arm64 guests even with `-accel off`
   and TCG opt-in. Android arm64 runtime on a physical device is now
   proven for one configuration: Firebase Test Lab instrumentation
-  run on 2026-12-19, Pixel 8 (`shiba`), API 36, arm64-v8a,
+  run on 2026-12-19, Pixel 8 (`shiba`), API 34, 35, and 36, arm64-v8a,
   page_size 4096, all 46 tier A cases passing in the app process
   (`run_end` selected/pass 46, fail/crash 0; matrix
   5090446749118378089). That run used the manual Firebase Console
   APK upload fallback on the free Spark plan. Still unproven:
-  armeabi-v7a runtime, other Android versions on physical arm64,
+  armeabi-v7a runtime, physical arm64 outside API 34-36,
   PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
   (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but
   creating a results bucket failed without billing and the first CI
