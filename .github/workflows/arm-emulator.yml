@@ -1,6 +1,8 @@
 name: ARM Android Emulator (experimental)
 
 on:
+  push:
+    branches: [arm-emulator]
   workflow_dispatch:
     inputs:
       api:
