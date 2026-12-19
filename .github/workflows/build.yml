@@ -51,6 +51,26 @@ jobs:
           path: build-coverage/coverage.txt
           if-no-files-found: ignore
 
+  relocation-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build relocation tools
+        run: |
+          cmake -S tests/host -B build-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host -j4 --target relocate_arm64 relocate_arm relocate_x64
+      - name: Run Capstone/Unicorn relocation oracle
+        run: |
+          python3 -m pip install --user capstone==5.0.7 unicorn==2.1.4
+          python3 tests/oracle/relocation_oracle.py build-host | tee relocation-oracle.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relocation-oracle
+          path: relocation-oracle.txt
+          if-no-files-found: ignore
+
   android-build:
     runs-on: ubuntu-latest
     timeout-minutes: 30

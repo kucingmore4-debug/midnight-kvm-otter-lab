@@ -26,3 +26,34 @@ if(CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 enable_testing()
 add_test(NAME host_tests COMMAND host_tests)
+
+add_executable(relocate_arm64
+  ${DOBBY_ROOT}/tests/oracle/relocate_tool.cc
+  ${DOBBY_ROOT}/tests/oracle/stubs.cc
+  ${DOBBY_ROOT}/src/platform/android_compat.cc
+  ${DOBBY_ROOT}/src/arch/arm64/InstructionRelocationARM64.cc)
+target_compile_definitions(relocate_arm64 PRIVATE __aarch64__ DOBBY_LOGGING_DISABLE)
+target_include_directories(relocate_arm64 PRIVATE ${DOBBY_ROOT}/src ${DOBBY_ROOT}/include)
+target_link_libraries(relocate_arm64 PRIVATE pthread dl)
+
+add_executable(relocate_arm
+  ${DOBBY_ROOT}/tests/oracle/relocate_tool.cc
+  ${DOBBY_ROOT}/tests/oracle/stubs.cc
+  ${DOBBY_ROOT}/src/platform/android_compat.cc
+  ${DOBBY_ROOT}/src/arch/arm/InstructionRelocationARM.cc
+  ${DOBBY_ROOT}/src/arch/arm/assembler-arm.cc
+  ${DOBBY_ROOT}/src/arch/arm/codegen-arm.cc)
+target_compile_definitions(relocate_arm PRIVATE __arm__ DOBBY_LOGGING_DISABLE)
+target_include_directories(relocate_arm PRIVATE ${DOBBY_ROOT}/src ${DOBBY_ROOT}/include)
+target_link_libraries(relocate_arm PRIVATE pthread dl)
+
+add_executable(relocate_x64
+  ${DOBBY_ROOT}/tests/oracle/relocate_tool.cc
+  ${DOBBY_ROOT}/tests/oracle/stubs.cc
+  ${DOBBY_ROOT}/src/platform/android_compat.cc
+  ${DOBBY_ROOT}/src/arch/x64/InstructionRelocationX64.cc
+  ${DOBBY_ROOT}/src/arch/x86/InstructionRelocationX86Shared.cc
+  ${DOBBY_ROOT}/src/arch/x86/x86_insn_decode.c)
+target_compile_definitions(relocate_x64 PRIVATE DOBBY_LOGGING_DISABLE)
+target_include_directories(relocate_x64 PRIVATE ${DOBBY_ROOT}/src ${DOBBY_ROOT}/include)
+target_link_libraries(relocate_x64 PRIVATE pthread dl)
