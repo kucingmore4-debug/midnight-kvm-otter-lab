@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[{"api":30,"target":"google_apis","page":4096},{"api":31,"target":"google_apis","page":4096},{"api":33,"target":"google_apis","page":4096},{"api":34,"target":"google_apis","page":4096},{"api":35,"target":"google_apis","page":4096},{"api":36,"target":"google_apis","page":4096},{"api":36,"target":"google_apis_ps16k","page":16384},{"api":37,"target":"google_apis_ps16k","page":16384}]' || '[{"api":30,"target":"google_apis","page":4096},{"api":34,"target":"google_apis","page":4096},{"api":36,"target":"google_apis","page":4096},{"api":36,"target":"google_apis_ps16k","page":16384}]') }}
+        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":31,"sdk":31,"target":"google_apis","page":4096},{"api":33,"sdk":33,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":35,"sdk":35,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384},{"api":"37.0","target":"google_apis","page":4096,"sdk":37}]' || '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384}]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,7 +64,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: EXPECTED_PAGE_SIZE=${{ matrix.page }} bash tests/run_tier_a.sh build tier-a-results && bash tests/run_corpus.sh build corpus-results && TARGET_SDK=${{ matrix.api }} bash tests/run_tier_b.sh build tier-b-results
+          script: EXPECTED_PAGE_SIZE=${{ matrix.page }} bash tests/run_tier_a.sh build tier-a-results && bash tests/run_corpus.sh build corpus-results && TARGET_SDK=${{ matrix.sdk }} bash tests/run_tier_b.sh build tier-b-results
 
       - uses: actions/upload-artifact@v4
         if: always()

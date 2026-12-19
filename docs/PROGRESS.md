@@ -121,3 +121,11 @@
   installing or removing a hook; those are now recorded as skipped with a
   documented deny-list in the sweep. Tier B has not run yet because the
   corpus step failed first.
+
+- Emulator run 50417157240 at commit 51e6781 passed all four PR legs
+  (API 30, 34, 36, and API 36 16 KB) after one infrastructure retry of
+  the 16 KB leg (device went offline after tier A passed). Each leg ran
+  tier A (46 cases), corpus resolver + hook/instrument sweep, and tier B
+  APK. Cooperative thread parking during x64 live patching fixed the
+  intermittent stress crash. Build run 50417157250 and fuzz run
+  50417157319 also passed.
