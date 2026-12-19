@@ -12,10 +12,6 @@ import org.junit.Test;
 public class TierATest {
     private static final String TAG = "DobbyFirebase";
 
-    static {
-        System.loadLibrary("firebase_runner");
-    }
-
     private native String nativeRunTierA(String nativeLibDir);
 
     @Test
@@ -26,7 +22,11 @@ public class TierATest {
                 + " sdk=" + Build.VERSION.SDK_INT
                 + " abis=" + String.join(",", Build.SUPPORTED_ABIS));
         Log.i(TAG, "nativeLibraryDir=" + nativeDir);
+        Log.i(TAG, "loading firebase_runner");
+        System.loadLibrary("firebase_runner");
+        Log.i(TAG, "loaded firebase_runner, running tier A");
         String output = nativeRunTierA(nativeDir);
+        Log.i(TAG, "native tier A returned");
         int rc = 2;
         for (String line : output.split("\n")) {
             if (!line.isEmpty()) {

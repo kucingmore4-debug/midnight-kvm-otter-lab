@@ -2,7 +2,9 @@
 
 Jalur ini menjalankan 46 tier A test cases yang sama di dalam proses
 app (JNI) pada device fisik arm64 di Firebase Test Lab. Semua sudah
-siap; yang belum ada hanya project Firebase/Google Cloud pemilik.
+siap. Project Firebase pemilik sudah dibuat: project ID
+`midnight-kvm-otter-lab`, plan Spark gratis, Analytics mati, tanpa
+billing. Yang belum ada hanya service account/auth untuk CI.
 **Jangan kirim password, token, atau file kredensial lewat chat.**
 Kredensial hanya dimasukkan ke GitHub Secrets/Variables atau terminal
 pemilik sendiri.
@@ -31,9 +33,11 @@ jangka pendek jalur ini sah; detailnya di
 
 ## Langkah pemilik (sekali saja)
 
-1. Buat project di Firebase Console (atau pakai project Google Cloud
-   yang sudah ada), lalu catat **Project ID**-nya. Plan Spark gratis
-   cukup untuk run pertama: 5 test run physical per hari.
+1. Project sudah dibuat pemilik: **Project ID
+   `midnight-kvm-otter-lab`**, plan Spark gratis (5 test run physical
+   per hari), Analytics mati, tanpa billing. Workflow memakai ID ini
+   sebagai default; variable `FIREBASE_PROJECT_ID` hanya perlu diisi
+   bila project diganti.
 2. Enable API di project itu:
 
    ```bash
@@ -57,7 +61,8 @@ jangka pendek jalur ini sah; detailnya di
      account di atas.
    - Di GitHub repo, isi **Variables** (Settings → Secrets and
      variables → Actions → Variables):
-     - `FIREBASE_PROJECT_ID` = Project ID
+     - `FIREBASE_PROJECT_ID` = `midnight-kvm-otter-lab` (opsional,
+       sudah jadi default workflow)
      - `GCP_WORKLOAD_IDENTITY_PROVIDER` = `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/<POOL>/providers/<PROVIDER>`
      - `GCP_SERVICE_ACCOUNT` = email service account
      - `FIREBASE_RESULTS_BUCKET` = nama bucket hasil (tanpa `gs://`)

@@ -17,6 +17,12 @@
   emulator build forces HVF for arm64 guests even with `-accel off`
   and TCG opt-in. Android arm64 runtime therefore still requires a
   physical device or a host with working nested virtualization.
+  A Firebase Test Lab path is prepared (branch `firebase-test-lab`,
+  app + instrumentation APKs running the 46 tier A cases on a physical
+  arm64 device, owner guide in `docs/firebase-test-lab.md`), but no
+  Test Lab run has happened yet, so it is not evidence until the
+  owner configures their project and a run passes. Test Lab itself is
+  deprecated with execution supported until 2027-09-30.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.
 - The 32-bit x86 ABI is unsupported because the frozen public header defines

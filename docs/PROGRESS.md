@@ -220,3 +220,33 @@
   per-step timeouts) after run 50428987634 hung in
   `adb wait-for-device` and was cancelled. The experiment workflow
   `.github/workflows/arm-emulator.yml` is manual-dispatch only.
+
+## 2026-12-19 Firebase Test Lab preparation
+
+- Branch `firebase-test-lab` prepares a physical arm64 proof path:
+  app + instrumentation test APKs (arm64-v8a, minSdk 26, targetSdk 35)
+  run the same 46 tier A native cases in-process via JNI under
+  AndroidJUnitRunner, with per-case JSON lines in logcat tag
+  `DobbyFirebase` including device abi/api/page_size. The native test
+  runner in `tests/native/main.cc` is now shared between the tier A
+  executable and the instrumentation library without changing cases.
+- Workflow `.github/workflows/firebase-test-lab.yml` builds and checks
+  arm64-v8a and x86_64 APKs (single ABI, ELF machine, stored entries,
+  16 KB load alignment), smoke-tests the instrumentation on the x86_64
+  KVM emulator, and only runs Test Lab on manual dispatch when the
+  owner has configured the project variable and GCP auth
+  (Workload Identity Federation preferred, service account key
+  fallback). No credentials are in the repo.
+- Research (`docs/research/firebase-test-lab.md`, accessed
+  2026-12-19): Test Lab is deprecated, execution supported until
+  2027-09-30, replaced by Developer Device Platform; Spark gives
+  5 physical + 10 virtual test runs/day, Blaze 30 physical +
+  60 virtual no-cost minutes/day then $5/hour physical and $1/hour
+  virtual; the device catalog is dynamic (`models list`/`describe`
+  must confirm physical arm64 model/API/ABI before a run, default
+  input `shiba`/36 is only a documented example); no 16 KB device is
+  documented. Owner steps are in `docs/firebase-test-lab.md`.
+- No Test Lab run has happened yet: physical Android arm64 runtime
+  proof is waiting on service account/auth setup for the owner's
+  Firebase project `midnight-kvm-otter-lab` (Spark, no billing,
+  created 2026-12-19).

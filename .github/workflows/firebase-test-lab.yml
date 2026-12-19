@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
-      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'midnight-kvm-otter-lab' }}
       GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
       GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
       HAS_GCP_SA_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON != '' }}
@@ -163,7 +163,7 @@ jobs:
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v2
         with:
-          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
+          project_id: ${{ vars.FIREBASE_PROJECT_ID || 'midnight-kvm-otter-lab' }}
       - name: List available Test Lab models
         run: |
           gcloud firebase test android models list --project "$FIREBASE_PROJECT_ID" \
