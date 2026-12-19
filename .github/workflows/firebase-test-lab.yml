@@ -1,0 +1,200 @@
+name: Firebase Test Lab (arm64 physical)
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_test_lab:
+        description: Run on Firebase Test Lab (requires project variable and GCP auth secret/vars)
+        type: boolean
+        default: false
+      device_model:
+        description: Test Lab device model id (see docs/firebase-test-lab.md; verify with models list)
+        type: string
+        default: shiba
+      device_version:
+        description: Android API version for the selected device
+        type: string
+        default: "36"
+      smoke_emulator:
+        description: Also run the x86_64 instrumentation smoke test on the KVM emulator
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build-apks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64-v8a, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Cache NDK r28c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r28c
+          key: ndk-r28c-linux
+      - name: Download NDK r28c
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip
+          rm ndk.zip
+      - name: Install Android SDK platform and build tools
+        run: |
+          sdk_root="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$sdk_root/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$sdk_root/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+      - name: Build native library and tests (${{ matrix.abi }})
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/android-ndk-r28c/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=${{ matrix.abi }} \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDOBBY_BUILD_TESTS=ON
+          cmake --build build -j4
+          python3 scripts/check_elf.py build/libdobby.so
+      - name: Build Firebase app and test APKs (${{ matrix.abi }})
+        run: |
+          TARGET_SDK=35 MIN_SDK=26 bash scripts/build_firebase_apks.sh \
+            build ${{ matrix.abi }} firebase-apks
+          python3 scripts/check_firebase_apks.py ${{ matrix.abi }} \
+            firebase-apks/dobby-firebase-app-${{ matrix.abi }}.apk \
+            firebase-apks/dobby-firebase-test-${{ matrix.abi }}.apk | tee firebase-apks/apk-check-${{ matrix.abi }}.txt
+          sha256sum firebase-apks/*.apk | tee firebase-apks/SHA256SUMS-${{ matrix.abi }}.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firebase-apks-${{ matrix.abi }}
+          path: firebase-apks
+          if-no-files-found: error
+
+  smoke-x86_64:
+    if: inputs.smoke_emulator
+    needs: build-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firebase-apks-x86_64
+          path: firebase-apks
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run instrumentation smoke test on x86_64 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: bash tests/run_firebase_smoke.sh firebase-apks x86_64 firebase-smoke-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firebase-smoke-x86_64-results
+          path: firebase-smoke-results
+          if-no-files-found: ignore
+
+  test-lab:
+    if: inputs.run_test_lab
+    needs: build-apks
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      HAS_GCP_SA_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON != '' }}
+      FIREBASE_RESULTS_BUCKET: ${{ vars.FIREBASE_RESULTS_BUCKET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: firebase-apks-arm64-v8a
+          path: firebase-apks
+      - name: Check Firebase configuration
+        run: |
+          missing=0
+          if [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "::error::Missing repository variable FIREBASE_PROJECT_ID. See docs/firebase-test-lab.md."
+            missing=1
+          fi
+          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ "$HAS_GCP_SA_KEY" != "true" ]; then
+            echo "::error::Missing GCP auth: set vars GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT (preferred), or secret GCP_SERVICE_ACCOUNT_JSON. See docs/firebase-test-lab.md. Never paste credentials in chat."
+            missing=1
+          fi
+          if [ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ -z "$GCP_SERVICE_ACCOUNT" ]; then
+            echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER is set but GCP_SERVICE_ACCOUNT variable is missing."
+            missing=1
+          fi
+          exit $missing
+      - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+      - name: Authenticate to Google Cloud (service account key)
+        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.FIREBASE_PROJECT_ID }}
+      - name: List available Test Lab models
+        run: |
+          gcloud firebase test android models list --project "$FIREBASE_PROJECT_ID" \
+            | tee test-lab-models.txt
+      - name: Run instrumentation test on physical arm64 device
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          results_dir="dobby-${{ github.run_id }}-${{ github.run_attempt }}"
+          echo "results_dir=$results_dir" | tee test-lab-run.txt
+          bucket_args=()
+          if [ -n "$FIREBASE_RESULTS_BUCKET" ]; then
+            bucket_args=(--results-bucket "$FIREBASE_RESULTS_BUCKET")
+          else
+            echo "::warning::FIREBASE_RESULTS_BUCKET not set; using default bucket, which requires roles/editor. See docs/firebase-test-lab.md for the least-privilege setup."
+          fi
+          timeout 25m gcloud firebase test android run \
+            --project "$FIREBASE_PROJECT_ID" \
+            --type instrumentation \
+            --app firebase-apks/dobby-firebase-app-arm64-v8a.apk \
+            --test firebase-apks/dobby-firebase-test-arm64-v8a.apk \
+            --device "model=${{ inputs.device_model }},version=${{ inputs.device_version }},locale=en,orientation=portrait" \
+            --timeout 10m \
+            --num-flaky-test-attempts 0 \
+            --results-dir "$results_dir" \
+            "${bucket_args[@]}" \
+            --no-auto-google-login \
+            2>&1 | tee -a test-lab-run.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firebase-test-lab-run
+          path: |
+            test-lab-models.txt
+            test-lab-run.txt
+          if-no-files-found: ignore

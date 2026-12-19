@@ -5,6 +5,7 @@ add_library(fixture SHARED fixture/fixture.cc fixture/fixture_asm.S)
 add_executable(dobby_tests native/main.cc)
 add_executable(dobby_corpus corpus/main.cc)
 add_library(tierb SHARED tier_b/native.cc)
+add_library(firebase_runner SHARED firebase/native_runner.cc native/main.cc)
 
 target_compile_options(fixture PRIVATE -fno-optimize-sibling-calls)
 target_compile_definitions(fixture_importer_a PRIVATE FIXTURE_CALL_NAME=fixture_call_dep_a)
@@ -19,8 +20,11 @@ target_include_directories(dobby_corpus PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(dobby_corpus PRIVATE dobby dl)
 target_include_directories(tierb PRIVATE ${CMAKE_SOURCE_DIR}/include)
 target_link_libraries(tierb PRIVATE dobby log)
+target_compile_definitions(firebase_runner PRIVATE DOBBY_TEST_LIBRARY)
+target_include_directories(firebase_runner PRIVATE fixture ${CMAKE_SOURCE_DIR}/include)
+target_link_libraries(firebase_runner PRIVATE dobby dl log)
 
-foreach(target fixture_dep fixture_importer_a fixture_importer_b fixture dobby_tests dobby_corpus tierb)
+foreach(target fixture_dep fixture_importer_a fixture_importer_b fixture dobby_tests dobby_corpus tierb firebase_runner)
   target_compile_options(${target} PRIVATE -O2 -fno-omit-frame-pointer -Wall -Wextra)
   set_target_properties(${target} PROPERTIES
     BUILD_RPATH "$ORIGIN"
