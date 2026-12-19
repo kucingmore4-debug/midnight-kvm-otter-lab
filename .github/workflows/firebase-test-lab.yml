@@ -171,7 +171,7 @@ jobs:
           if [ -n "$FIREBASE_RESULTS_BUCKET" ]; then
             bucket_args=(--results-bucket "$FIREBASE_RESULTS_BUCKET")
           else
-            echo "::warning::FIREBASE_RESULTS_BUCKET not set; attempting the Test Lab default bucket. Creating a project bucket failed because billing is absent, and the default bucket may require roles/editor or Blaze/billing. A failure here is a billing/IAM blocker, not a test result."
+            echo "::warning::FIREBASE_RESULTS_BUCKET not set by design (Spark); using the Test Lab default bucket without --results-bucket. A storage.objects.create denial for the custom service account is an IAM blocker, not a test result; fallback is manual APK upload in Firebase Console."
           fi
           timeout 25m gcloud firebase test android run \
             --project "$FIREBASE_PROJECT_ID" \

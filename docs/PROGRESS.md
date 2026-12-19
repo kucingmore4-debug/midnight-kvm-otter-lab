@@ -273,3 +273,14 @@
   test annotation), allow slower stress/soak in the app process, and
   fail fast in x86_64 live-patch parking when SIGUSR1 is blocked in
   every thread so the trap gate takes over instead of stalling.
+- First Test Lab dispatch run 50441694028 (2026-12-19): WIF auth
+  succeeded and the live catalog confirmed `shiba` is a physical
+  Pixel 8, supported ABI arm64-v8a, API 34/35/36 (capacity medium on
+  36); virtual ARM models include `MediumPhone.arm` and a 16 KB
+  `MediumPhone_ps16k.arm` (API 36/37 preview). The run itself was
+  rejected before upload completed: the custom service account was
+  denied `storage.objects.create` on the Test Lab default bucket, as
+  documented. No device test ran and no physical quota evidence was
+  produced. Next Spark step is the manual Firebase Console APK upload
+  fallback in `docs/firebase-test-lab.md`; Blaze remains only a last
+  option if that also fails.

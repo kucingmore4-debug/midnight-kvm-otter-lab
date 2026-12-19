@@ -59,7 +59,12 @@ jangka pendek jalur ini sah; detailnya di
   default (dokumentasi resmi mensyaratkan `roles/editor` untuk bucket
   default). Kegagalan seperti itu adalah blocker IAM, bukan hasil
   test.
-- Fallback Spark bila CI ditolak: unduh artifact
+- Jalur CI default-bucket sudah dicoba pada run 50441694028
+  (2026-12-19): auth WIF berhasil, katalog mengonfirmasi `shiba`
+  Pixel 8 physical arm64-v8a API 34/35/36, tetapi upload APK ditolak
+  `storage.objects.create` pada bucket default untuk service account
+  custom. Tidak ada test device yang berjalan.
+- Fallback Spark berikutnya: unduh artifact
   `firebase-apks-arm64-v8a` dari workflow, lalu di Firebase Console
   project `midnight-kvm-otter-lab` buka Test Lab, buat instrumentation
   test, upload `dobby-firebase-app-arm64-v8a.apk` sebagai app APK dan
@@ -82,11 +87,12 @@ gcloud firebase test android models describe shiba --project midnight-kvm-otter-
 ```
 
 Pastikan output `describe` menunjukkan device physical, ABI arm64,
-dan API level yang dipilih workflow (default `model=shiba`,
-`version=36` dari contoh dokumentasi resmi). Kalau tidak tersedia,
-pilih model physical arm64 lain dari daftar dan pakai sebagai input
-workflow. Tidak ada device 16 KB yang terdokumentasi; page size
-sebenarnya tercatat di log hasil test.
+dan API level yang dipilih workflow. Pada 2026-12-19 katalog live
+mengonfirmasi default `model=shiba` (Pixel 8, physical, arm64-v8a,
+API 34/35/36). Katalog juga punya virtual ARM `MediumPhone.arm` dan
+`MediumPhone_ps16k.arm` 16 KB (API 36/37 preview), tetapi bukti yang
+dicari adalah device physical; page size sebenarnya tercatat di log
+hasil test.
 
 ## Menjalankan
 

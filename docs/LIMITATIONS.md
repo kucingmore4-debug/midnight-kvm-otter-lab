@@ -24,8 +24,9 @@
   passes. WIF auth is configured; creating a results bucket failed
   without billing, so CI will try the Test Lab default bucket on Spark
   and may be denied `storage.objects.create` for the custom service
-  account, with manual Firebase Console APK upload as the Spark
-  fallback. Test Lab itself is
+  account; the first CI dispatch (run 50441694028) was denied exactly
+  that way before any device test ran. Manual Firebase Console APK
+  upload is the next Spark fallback. Test Lab itself is
   deprecated with execution supported until 2027-09-30.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.
