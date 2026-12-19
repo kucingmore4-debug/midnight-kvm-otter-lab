@@ -1,6 +1,8 @@
 name: Firebase Test Lab (arm64 physical)
 
 on:
+  push:
+    branches: [firebase-test-lab]
   workflow_dispatch:
     inputs:
       run_test_lab:
@@ -82,7 +84,7 @@ jobs:
           if-no-files-found: error
 
   smoke-x86_64:
-    if: inputs.smoke_emulator
+    if: github.event_name == 'push' || inputs.smoke_emulator
     needs: build-apks
     runs-on: ubuntu-latest
     timeout-minutes: 30
