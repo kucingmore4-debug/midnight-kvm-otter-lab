@@ -26,11 +26,12 @@
   2026-12-19 (matrix 5356283631941984184) and FAILED: 41 pass,
   3 fail (`hook.prologues`, `instrument.float_reg`,
   `instrument.recursion`), 2 crash (`hook.float_double_args`
-  SIGILL, `codepatch.write_and_restore` SIGSEGV). armeabi-v7a
-  runtime is therefore not proven. Fixes for all five failures are
-  prepared on branch `fix-armeabi-v7a`; a physical re-run is still
-  required. Still unproven:
-  physical armeabi-v7a outside Galaxy S22 API 36 (proven there 2026-12-19, 46/46, matrix 5798609097774813823), physical arm64 outside API 34-36,
+  SIGILL, `codepatch.write_and_restore` SIGSEGV). Root-cause fixes
+  for all five failures merged at `e6b85ac`, and the re-run on the
+  same Galaxy S22 API 36 then passed 46/46 (matrix
+  5798609097774813823), so armeabi-v7a runtime is proven for that
+  configuration. Still unproven: physical armeabi-v7a outside
+  Galaxy S22 API 36, physical arm64 outside API 34-36,
   PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
   (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but
   creating a results bucket failed without billing and the first CI
