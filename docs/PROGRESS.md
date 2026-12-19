@@ -142,3 +142,57 @@
   APK. Build run 50419338590 and fuzz run 50419338989 also passed.
   P0 gates are considered met for merge to `main`; remaining gaps are
   recorded in `docs/LIMITATIONS.md`.
+
+## 2026-12-19 deep gates
+
+- Branch `deep-gates` added pure ELF/maps parsers, expanded host tests,
+  a Capstone/Unicorn relocation equivalence oracle, ELF/maps/relocation
+  fuzz targets, Linux native tests, soak/stress workflow modes, and
+  fixes for misaligned instruction loads, negative-shift UB, assembler
+  label leaks, already-relocated dynamic pointers, and trap-gate atomics.
+- Build run 50425346253 passed header freeze, host tests, relocation
+  oracle, Android Release/Debug builds for all three ABIs, Linux arm64
+  native tests, and scoped TSan tests. Host coverage for the explicit
+  denominator in `.github/workflows/build.yml` was 89.25% lines
+  (1962 total, 211 missed) and 79.85% branches (1176 total, 237 missed),
+  up from 71.73% lines and 58.30% branches before this round. The
+  denominator is x86 decode/reader, XZ decoder, maps/ELF parsers, packed
+  relocations, linear allocator, code buffer, and tinystl containers;
+  relocation implementations are covered by the oracle and fuzzing, not
+  this coverage denominator.
+- Relocation oracle in build run 50425346253: 313 cases, 0 failures,
+  covering arm64, ARM, Thumb, and x86_64 execution equivalence plus
+  clean-failure cases.
+- Linux arm64 job in build run 50425346253 ran on an aarch64 runner
+  (page size 4096; CPU features included `paca`/`pacg`, SVE/SVE2, and
+  BTI-related branch-protection compilation) and passed all 46 native
+  cases across hook, instrument, destroy, codepatch, PLT, resolver,
+  near, patch, module/memory, stress, and soak groups. This proves
+  Linux aarch64 runtime behavior, not Android arm64 runtime, PAC/BTI
+  enforcement, MTE, or 16 KB arm64 behavior.
+- TSan job in build run 50425346253 passed host tests plus Linux
+  destroy, codepatch, PLT, resolver, and near groups. Full native TSan
+  hook/instrument/patch/stress/soak remains out of scope because TSan
+  instrumentation interacts with self-modifying trampolines and the
+  x86_64 trap gate; an earlier full-group attempt exposed failures and
+  one trap-gate data race, which was fixed with atomic gate state.
+- Soak run 50423204127 passed 100,000 hook/destroy iterations on API 34
+  (maps 173->173->173, fds 6->6) and API 36 16 KB
+  (maps 156->156->156, fds 6->6).
+- Stress run 50423207931 passed on API 34 for 330,002 ms measured,
+  50,659 hook/destroy cycles, and 4,466,065,408 worker calls.
+- Fuzz run 50422255430 passed 1,800 seconds per target for x86, XZ,
+  packed relocation, ELF parser, maps parser, arm64 relocation, ARM
+  relocation, and x86_64 relocation. Executed units ranged from
+  1,039,667 (x86_64 relocation) to 909,113,141 (x86 decoder), with no
+  crash findings in the final round.
+- Full emulator matrix run 50423834986 passed all eight legs: API 30,
+  31, 33, 34, 35, 36, API 36 16 KB, and API 37.0. A final full-matrix
+  rerun is required after the documentation commit before merge.
+- Audit round 1 found masked Linux test failures from missing
+  `pipefail`, an arm64 fixture return-address bug, and the trap-gate
+  race above; all were fixed and rerun. Audit round 2 must recheck the
+  final diff, headers, exports, alignment, sizes, and docs before merge.
+- Android builds in run 50425346253 reported exactly 22 exports and
+  16,384-byte load alignment for every ABI. Release `libdobby.so` sizes
+  were about 1.1M (arm64-v8a), 1.1M (armeabi-v7a), and 1016K (x86_64).
