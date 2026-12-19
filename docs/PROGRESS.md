@@ -319,7 +319,13 @@
   branch `fix-armeabi-v7a` and a physical re-run is still required.
   Root causes found and fixed on `fix-armeabi-v7a`: (1) Thumb literal
   trampoline at 2-mod-4 targets encoded `ldr.w pc, [pc, #-0]`, loading
-  the literal 2 bytes early (`hook.prologues`, `hook.float_double_args`);
+  the literal 2 bytes early (`hook.prologues`); the branch trampoline
+  is now preferred at any Thumb alignment and the literal immediate
+  is alignment-aware. The same 10-byte patch also split a Thumb-2
+  `vmov` in the fadd prologue and relocation zero-padded its second
+  halfword (`ee01 0000`, SIGILL at trampoline offset 0x34,
+  `hook.float_double_args`); split Thumb-2 instructions are now read
+  whole from the function body;
   (2) IT blocks in prologues were rejected by Thumb relocation
   (`instrument.recursion`); IT/ITE blocks now relocate verbatim and
   contiguously, growing the origin window when the block crosses it;
@@ -328,7 +334,7 @@
   test read d0/d1 although armeabi-v7a softfp passes doubles in core
   register pairs (`instrument.float_reg`); (4) `DobbyCodePatch` wrote
   at the odd Thumb address instead of the code bytes
-  (`codepatch.write_and_restore`). Relocation oracle grew to 318
-  cases with IT/ITE and ldr+add-pc coverage. Physical re-run on the
+  (`codepatch.write_and_restore`). Relocation oracle grew to 319
+  cases with IT/ITE, ldr+add-pc, and split-Thumb-2 coverage. Physical re-run on the
   Galaxy S22 (SC-51C) API 36 is still required; armeabi-v7a remains
   unproven until it passes.

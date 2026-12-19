@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
   if (patch_size == 0 || patch_size > 4096 || hex_len % 2 != 0 || hex_len / 2 < patch_size)
     return 2;
   size_t byte_count = hex_len / 2;
-  uint8_t *bytes = (uint8_t *)malloc(byte_count + 2);
+  uint8_t *bytes = (uint8_t *)calloc(byte_count + 16, 1);
   if (!bytes)
     return 2;
   for (size_t i = 0; i < byte_count; i++) {

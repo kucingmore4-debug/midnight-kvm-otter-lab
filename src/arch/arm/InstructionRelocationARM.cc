@@ -1049,11 +1049,15 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
     ctx->relocated_offset_map[orig_off] = relocated_off;
 
     thumb2_inst_t insn = 0;
-    // IT block may extend past the patch window into the function body.
+    // IT blocks and split Thumb-2 instructions extend past the patch
+    // window into the function body; read the full instruction, never
+    // zero-pad its second halfword.
     size_t remaining = ctx->buffer_cursor < ctx->buffer + ctx->buffer_size
                            ? (size_t)(ctx->buffer + ctx->buffer_size - ctx->buffer_cursor)
                            : sizeof(insn);
     memcpy(&insn, ctx->buffer_cursor, remaining < sizeof(insn) ? remaining : sizeof(insn));
+    if (remaining < sizeof(insn) && is_thumb2(insn))
+      memcpy(&insn, ctx->buffer_cursor, sizeof(insn));
 
     bool in_it_block = ctx->it_remaining > 0;
     bool is_it_insn = ((uint16_t)insn & 0xff00) == 0xbf00 && ((uint16_t)insn & 0x000f) != 0;

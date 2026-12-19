@@ -86,12 +86,10 @@ static Trampoline *generate_branch_trampoline(addr_t from, addr_t to) {
 
 Trampoline *GenerateNormalTrampolineBuffer(addr_t from, addr_t to) {
   __FUNC_CALL_TRACE__();
-  // ldr-literal fallback: near alloc failed, or thumb at 2 mod 4 (non-atomic).
-  addr_t base = from & ~(addr_t)THUMB_ADDRESS_FLAG;
-  if (!(from & THUMB_ADDRESS_FLAG) || base % 4 == 0) {
-    if (auto *tramp = generate_branch_trampoline(from, to))
-      return tramp;
-  }
+  // Branch trampoline first, including Thumb at 2 mod 4 (live patch
+  // gates the 16-bit head); ldr-literal only if near alloc fails.
+  if (auto *tramp = generate_branch_trampoline(from, to))
+    return tramp;
   if (from & THUMB_ADDRESS_FLAG) {
     return generate_thumb_trampoline(from - THUMB_ADDRESS_FLAG, to);
   }
