@@ -27,7 +27,7 @@ if [ -n "${EXPECTED_PAGE_SIZE:-}" ]; then
   fi
 fi
 
-groups="${GROUPS:-hook instrument destroy codepatch plt resolver near patch module_memory stress soak}"
+groups="${DOBBY_GROUPS:-hook instrument destroy codepatch plt resolver near patch module_memory stress soak}"
 overall=0
 for group in $groups; do
   echo "=== group $group ==="
