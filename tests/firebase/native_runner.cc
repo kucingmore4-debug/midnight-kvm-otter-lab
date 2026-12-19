@@ -41,6 +41,11 @@ extern "C" JNIEXPORT jstring JNICALL Java_lab_dobby_firebase_TierATest_nativeRun
   if (dir)
     env->ReleaseStringUTFChars(native_dir, dir);
 
+  // The app process has many more threads than the tier A executable, so
+  // live-patch parking makes stress/soak slower; assertions are unchanged.
+  if (!getenv("DOBBY_CASE_TIMEOUT_MS"))
+    setenv("DOBBY_CASE_TIMEOUT_MS", "180000", 1);
+
   int pipefd[2];
   if (pipe(pipefd) != 0)
     return env->NewStringUTF("{\"event\":\"run_error\",\"detail\":\"pipe failed\"}\nrc=2\n");

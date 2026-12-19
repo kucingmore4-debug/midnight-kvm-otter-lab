@@ -16,7 +16,7 @@ adb shell getprop ro.product.cpu.abi > "$out_dir/abi.txt" || true
 adb shell getprop ro.build.version.sdk > "$out_dir/api.txt" || true
 adb shell getconf PAGE_SIZE > "$out_dir/page_size.txt" || true
 adb logcat -c || true
-timeout 240 adb shell am instrument -w -r \
+timeout 600 adb shell am instrument -w -r \
   -e class lab.dobby.firebase.TierATest \
   lab.dobby.firebase.test/androidx.test.runner.AndroidJUnitRunner \
   > "$out_dir/instrumentation.txt" 2>&1 &
