@@ -20,6 +20,9 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+#if defined(__x86_64__)
+#include <ucontext.h>
+#endif
 
 typedef int (*add_fn)(int, int);
 typedef int (*mix10_fn)(int, int, int, int, int, int, int, int, int, int);
@@ -943,6 +946,18 @@ static bool case_is_valid_pointer() {
   return true;
 }
 
+#if defined(__x86_64__)
+static void stress_crash_handler(int sig, siginfo_t *info, void *uc) {
+  ucontext_t *ctx = (ucontext_t *)uc;
+  char buf[256];
+  int n = snprintf(buf, sizeof(buf), "stress crash sig=%d addr=%p rip=%llx rsp=%llx add=%p fake=%p orig=%p\n", sig,
+                   info->si_addr, (unsigned long long)ctx->uc_mcontext.gregs[REG_RIP],
+                   (unsigned long long)ctx->uc_mcontext.gregs[REG_RSP], (void *)g_add, (void *)fake_add,
+                   (void *)orig_add);
+  write(2, buf, n);
+  _exit(128 + sig);
+}
+#endif
 static volatile int stress_stop;
 static volatile int stress_bad;
 static void *stress_worker(void *arg) {
@@ -956,6 +971,14 @@ static void *stress_worker(void *arg) {
 }
 
 static bool case_stress_hook_destroy() {
+#if defined(__x86_64__)
+  struct sigaction action = {};
+  action.sa_sigaction = stress_crash_handler;
+  action.sa_flags = SA_SIGINFO;
+  sigaction(SIGSEGV, &action, nullptr);
+  sigaction(SIGILL, &action, nullptr);
+  sigaction(SIGBUS, &action, nullptr);
+#endif
   stress_stop = 0;
   stress_bad = 0;
   pthread_t threads[4];
