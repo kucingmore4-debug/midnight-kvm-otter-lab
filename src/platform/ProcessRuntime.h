@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stdint.h>
+
+#include "memory/MemoryAllocator.h"
+
+struct RuntimeModule {
+  void *load_address;
+  char path[1024];
+  void *load_bias;
+  const void *phdr;
+  uint32_t phnum;
+  char name[1024];
+};
+
+#define MEM_PERM_R 0x1
+#define MEM_PERM_W 0x2
+#define MEM_PERM_X 0x4
+
+struct MemRegion : MemRange {
+  int perm;
+
+  MemRegion(addr_t addr, size_t size, int perm) : MemRange(addr, size), perm(perm) {
+  }
+};
+
+class ProcessRuntime {
+public:
+  static stl::vector<MemRegion> getMemoryLayout();
+
+  static stl::vector<RuntimeModule> getModuleMap();
+
+  static RuntimeModule getModule(const char *name);
+};

@@ -1,0 +1,44 @@
+# Limitations
+
+- GitHub-hosted KVM runners execute x86_64 emulator images. They do not prove
+  arm64 or armeabi-v7a runtime behavior, PAC/BTI/MTE hardware behavior, or
+  16 KB arm64 behavior. ARM results are compile and analysis results until a
+  device or ARM runner run exists.
+- Android 18 is not released at the time of writing, so it is not tested.
+  Support is pursued through runtime feature detection.
+- The 32-bit x86 ABI is unsupported because the frozen public header defines
+  no register context for it.
+- Hooking or destroying a hook while other threads are executing inside the
+  patched prologue is best-effort. Live patching gates new entrants and
+  drains briefly, but a thread preempted inside the patch window for longer
+  than the drain can fall into the overwritten tail. Quiesce callers when
+  possible. Destroyed entries are quarantined (1024) before their blocks are
+  recycled, so stale origin pointers remain valid only within that bound.
+- On x86_64, live patching installs a temporary int3 gate and SIGTRAP /
+  SIGUSR1 handlers that chain to previous handlers for unrelated signals.
+  Other threads are parked cooperatively during the patch when possible.
+  A debugger or another consumer of those signals can interfere; patching
+  code whose final first byte is 0xcc is not supported while other
+  threads may enter.
+- Instrument leave callbacks rely on the instrumented function returning
+  normally. Tail calls, `longjmp`, and exceptions unwinding past the frame
+  can skip or misattribute leave events; invocation tracking is bounded
+  (64 nested instrumented calls per thread).
+- Symbol resolution parses loaded modules and their ELF tables. Libraries
+  hidden by linker namespaces that are not yet loaded, or whose files cannot
+  be read, may not resolve; force-loading a library by name can fail cleanly
+  in restricted namespaces.
+- PLT replacement covers REL/RELA and packed (APS2) relocations in loaded
+  modules. IFUNC resolvers, symbol versioning edge cases, and AUTH
+  relocations on arm64 are not fully proven without device coverage.
+- Tier B APK tests run with a debug build in the app sandbox. They do not
+  prove behavior under every targetSdk, SELinux policy, or Play-delivered
+  split configuration. The dynamic-code-loading probe is recorded, not
+  asserted, because policy depends on targetSdk and API level.
+- Fuzzing covers the x86 decoder, XZ decoder, and packed-relocation decoder.
+  ELF parsing, maps parsing, and arm64/arm relocation do not yet have fuzz
+  targets. Host coverage reporting covers the same host-testable units and
+  does not yet meet the plan targets for all core logic.
+- Relocation equivalence against an oracle (LLVM/Capstone decode plus
+  Unicorn execution) is not yet implemented; relocation is validated by
+  fixture prologues and the emulator hook/instrument sweep instead.

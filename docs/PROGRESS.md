@@ -1,0 +1,144 @@
+# Progress
+
+## 2026-12-19 baseline
+
+- Branch `improve-dobby` created from `main`.
+- Baseline source imported unchanged: 106 files, 16,927 lines.
+- Local NDK r28c build (Release, android-21) passed for all three ABIs:
+  - `arm64-v8a`: `libdobby.so` 905K, `libdobby.a` 2.0M
+  - `armeabi-v7a`: `libdobby.so` 915K, `libdobby.a` 1.6M
+  - `x86_64`: `libdobby.so` 854K, `libdobby.a` 1.8M
+  - Compiler warnings observed: 0 in each local build log.
+- Exported dynamic symbols: exactly the 22 public API symbols on every ABI.
+- ELF `PT_LOAD` alignment: `0x4000` (16 KB) on every ABI.
+- Frozen header hashes verified against the recorded baseline.
+
+## Next
+
+- CI build matrix, host tests, characterization tests, emulator tier A.
+
+## 2026-12-19 characterization CI
+
+- Build workflow run 50408857764 passed: header freeze, host tests, and
+  Release/Debug Android builds for all three ABIs.
+- Emulator workflow run 50408857545 failed on API 30, 34, and 36.
+  Tier A artifacts showed:
+  - `hook.null_out_origin` crashed the test process. Root cause was in the
+    test: its fake called the hooked function through the origin pointer,
+    recursing without bound. The fake now returns a constant and every
+    native case is fork-isolated.
+  - x86_64 instrument leave callbacks never ran, which also left the target
+    instrumented and made the following modify-registers case fail. The
+    closure bridge conflated the caller return slot with the next hop; they
+    are now separate.
+  - 10,000 hook/destroy cycles grew the map count beyond the allowed bound
+    because relocated/trampoline/stub blocks were never reused. Allocators
+    now have free lists and destroyed entries are quarantined (128 entries)
+    before their blocks are recycled.
+  - API 36 stress crashed with SIGSEGV during concurrent hook/destroy. The
+    near allocator could `MAP_FIXED` a page whose floor overlapped an
+    existing mapping; it now requires a full free page inside the gap and
+    uses `MAP_FIXED_NOREPLACE`. Code-gap scavenging in executable regions
+    was removed.
+- Local rebuild after these fixes passed for all three ABIs plus host tests;
+  ELF checks still report 22 exports and 16 KB load alignment per ABI.
+  Emulator re-verification is pending the next CI run.
+
+- Emulator run 50409633243 still failed on API 30/34/36 after the first fix
+  batch. Artifacts showed instrument cases crashing (the x86_64 leave
+  trampoline lacked a caller return slot, corrupting the stack by 8 bytes),
+  self-hook recursing instead of failing cleanly, and hook/prologue/soak/
+  stress crashes consistent with allocator free-list overlap from rounding a
+  skipped prefix up into a live block. Fixes: dummy return slot on the leave
+  trampoline, self-hook rejection, and recycling only whole 16-byte chunks
+  of a skipped prefix. Symbol corpus + hook/instrument sweep tooling and a
+  16 KB page-size emulator leg (API 36 `google_apis_ps16k`, API 37 in the
+  full matrix) were added; re-verification pending CI.
+
+- Emulator run 50410173862 (commit d45bc54) failed on all four legs
+  (API 30/34/36 and API 36 16 KB); build run 50410173935 passed. Tier A
+  artifacts for API 30/34 showed the same nine crashes: hook
+  instrument-conflict and prologues, five instrument cases, soak, and
+  stress. A local Linux x86_64 build of the same sources reproduced the
+  instrument and soak crashes and isolated three root causes:
+  - The x86_64 closure bridge passed the caller return address instead of
+    the closure trampoline pointer to the common handler, and its frame
+    offsets ignored the `pushfq` slot. It also used the `is_leave` field
+    as MXCSR scratch, which made the enter bridge jump straight to the
+    leave trampoline and skip the relocated code, and the leave exit left
+    the dummy return slot on the stack (rsp off by 8).
+  - Allocator free-list metadata was stored inside the freed block, but
+    code pages are read-only executable, so freeing a trampoline or
+    relocated block segfaulted once quarantine recycling started. Free
+    ranges are now tracked in heap metadata with coalescing.
+  - The arm64 closure bridge returned through `lr` instead of branching
+    to the next hop, so instrumented code could not run correctly; the
+    trampoline now branches to the bridge and the bridge branches to the
+    next hop with the original stack pointer restored.
+  After these fixes the local x86_64 harness passes hook, instrument
+  enter/leave, RIP-relative hook, and 20,000 hook/destroy cycles.
+  Emulator re-verification is pending the next CI run; corpus/sweep and
+  16 KB results from run 50410173862 are not valid evidence because tier A
+  failed first.
+
+- Runs at commit 85ffea7: build 50411213962 failed only in the new host
+  coverage step (`llvm-profdata` not on PATH; the workflow now locates the
+  versioned LLVM tools), fuzz 50411213958 passed xz and packed targets for
+  60 s each and found an x86 decoder input with more than 15 prefix bytes
+  producing length > 15 (decoder now returns length 0; crash input added
+  as a corpus seed), and emulator 50411214005 still failed all four legs
+  but with fewer crashes: prologues passed, instrument mostly passed on
+  API 30 and the 16 KB leg, and soak completed 10,000 cycles without
+  crashing but grew maps beyond the bound. Remaining instrument crashes
+  were SIGBUS from the x86_64 bridge loading flags from the wrong stack
+  slot (garbage flags, including AC), fixed locally. Live x86_64 patching
+  now uses an int3 trap gate whose handler yields, drains only when other
+  threads exist, and unpublished code buffers are initialized without the
+  live-patch drain. Concurrent hook/destroy while other threads execute
+  the target remains best-effort: a thread preempted inside the patch
+  window for longer than the drain can still fall into the overwritten
+  tail, which the local constrained-CPU stress harness reproduces.
+
+- Runs at commit 69b3109: build 50411917616 passed including host
+  coverage (x86 decoder + XZ decoder: 70.92% lines, 59.06% branches),
+  fuzz 50411917581 passed all three targets for 60 s each, and emulator
+  50411917953 failed all four legs with only two tier A failures per leg:
+  instrument recursion enter count (the fixture compiler had applied
+  tail-recursion optimization, so fewer calls entered; fixture now builds
+  with `-fno-optimize-sibling-calls`) and soak maps growth of about +34
+  over 10,000 cycles measured from a cold start (soak now warms up 300
+  cycles before measuring allocator/malloc growth). Stress, prologues,
+  instrument enter/leave, and the 16 KB leg page-size assertion passed.
+  Corpus, sweep, and tier B did not run because tier A failed first.
+
+- Emulator run 50413519722 at commit 38f5f0d: tier A passed on API 30, 34,
+  and the API 36 16 KB leg; API 36 stress crashed intermittently. Corpus
+  resolver matched ground truth for libc/libm/libdl/liblog on the legs
+  that reached it (for example API 34 libc: 1414 symbols resolved), and
+  hook/instrument sweeps passed libm/libdl/liblog entirely. libc sweep
+  crashes were concentrated in allocator, memory/string, file/maps, and
+  pthread primitives that the hooking machinery itself calls while
+  installing or removing a hook; those are now recorded as skipped with a
+  documented deny-list in the sweep. Tier B has not run yet because the
+  corpus step failed first.
+
+- Emulator run 50417157240 at commit 51e6781 passed all four PR legs
+  (API 30, 34, 36, and API 36 16 KB) after one infrastructure retry of
+  the 16 KB leg (device went offline after tier A passed). Each leg ran
+  tier A (46 cases), corpus resolver + hook/instrument sweep, and tier B
+  APK. Cooperative thread parking during x64 live patching fixed the
+  intermittent stress crash. Build run 50417157250 and fuzz run
+  50417157319 also passed.
+
+- Full matrix run 50418579938: API 30, 31, 33, 34, 35, 36, and API 36
+  16 KB passed tier A + corpus + tier B. API 37.0 passed tier A and
+  corpus resolution (libc 1474 symbols, mismatch 0) but instrument sweep
+  crashed on `call_once`, another pthread primitive the machinery uses;
+  it is now on the sweep deny-list.
+
+- Full matrix run 50419360183 at commit 9cd3805 passed all eight legs:
+  API 30, 31, 33, 34, 35, 36, API 36 16 KB, and API 37.0. Each leg ran
+  tier A (46 cases), corpus resolver + hook/instrument sweep, and tier B
+  APK. Build run 50419338590 and fuzz run 50419338989 also passed.
+  P0 gates are considered met for merge to `main`; remaining gaps are
+  recorded in `docs/LIMITATIONS.md`.
