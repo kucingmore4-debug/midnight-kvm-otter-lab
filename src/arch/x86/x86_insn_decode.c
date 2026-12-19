@@ -500,6 +500,12 @@ void x86_insn_decode_immediate(x86_insn_reader_t *rd, x86_insn_decode_t *insn, x
 }
 
 void x86_insn_decode(x86_insn_decode_t *insn, uint8_t *buffer, x86_options_t *conf) {
+  if (!insn)
+    return;
+  if (!buffer || !conf || (conf->mode != 32 && conf->mode != 64)) {
+    insn->length = 0;
+    return;
+  }
 
   x86_insn_reader_t rd;
   init_reader(&rd, buffer, buffer + 15);

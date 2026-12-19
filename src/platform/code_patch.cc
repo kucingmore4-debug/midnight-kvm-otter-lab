@@ -64,8 +64,8 @@ static pthread_mutex_t g_live_patch_mutex = PTHREAD_MUTEX_INITIALIZER;
 static void trap_gate_handler(int sig, siginfo_t *info, void *uc) {
   ucontext_t *ctx = (ucontext_t *)uc;
   uintptr_t trap = (uintptr_t)ctx->uc_mcontext.gregs[REG_RIP] - 1;
-  if (g_trap_gate_addr == trap) {
-    while (!g_trap_gate_done)
+  if (__atomic_load_n(&g_trap_gate_addr, __ATOMIC_SEQ_CST) == trap) {
+    while (!__atomic_load_n(&g_trap_gate_done, __ATOMIC_SEQ_CST))
       sched_yield();
     ctx->uc_mcontext.gregs[REG_RIP] = (greg_t)trap;
     return;
@@ -459,7 +459,7 @@ static void write_live(uint8_t *addr, const uint8_t *buf, uint32_t size, bool th
       return;
     }
     pthread_once(&g_trap_once, install_trap_gate);
-    g_trap_gate_done = 0;
+    __atomic_store_n(&g_trap_gate_done, 0, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_trap_gate_addr, (uintptr_t)addr, __ATOMIC_SEQ_CST);
     __atomic_store_n(addr, (uint8_t)0xcc, __ATOMIC_SEQ_CST);
     __sync_synchronize();
@@ -471,7 +471,7 @@ static void write_live(uint8_t *addr, const uint8_t *buf, uint32_t size, bool th
     __sync_synchronize();
     if (parked)
       release_parked_threads();
-    g_trap_gate_done = 1;
+    __atomic_store_n(&g_trap_gate_done, 1, __ATOMIC_SEQ_CST);
     __atomic_store_n(&g_trap_gate_addr, (uintptr_t)0, __ATOMIC_SEQ_CST);
     pthread_mutex_unlock(&g_live_patch_mutex);
     return;

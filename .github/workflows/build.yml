@@ -2,7 +2,7 @@ name: Build and host tests
 
 on:
   push:
-    branches: [main, improve-dobby]
+    branches: [main, improve-dobby, deep-gates]
   pull_request:
   workflow_dispatch:
 
@@ -38,12 +38,37 @@ jobs:
           cov=$(command -v llvm-cov || ls /usr/lib/llvm*/bin/llvm-cov | sort -V | tail -1)
           "$profdata" merge -sparse build-coverage/host.profraw -o build-coverage/host.profdata
           "$cov" report ./build-coverage/host_tests -instr-profile=build-coverage/host.profdata \
-            src/arch/x86/x86_insn_decode.c src/platform/xz_decoder.cc src/plt/packed_reloc.h | tee build-coverage/coverage.txt
+            src/arch/x86/x86_insn_decode.c src/arch/x86/x86_insn_reader.c \
+            src/platform/xz_decoder.cc src/platform/maps_parser.h src/platform/elf_parser.h \
+            src/plt/packed_reloc.h src/base/linear_allocator.h src/memory/CodeMemBuffer.h \
+            src/base/tinystl/buffer.h src/base/tinystl/vector.h src/base/tinystl/unordered_map.h \
+            src/base/tinystl/hash_base.h | tee build-coverage/coverage.txt
+          python3 scripts/check_coverage.py build-coverage/coverage.txt 85 70
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: host-coverage
           path: build-coverage/coverage.txt
+          if-no-files-found: ignore
+
+  relocation-oracle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build relocation tools
+        run: |
+          cmake -S tests/host -B build-host -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-host -j4 --target relocate_arm64 relocate_arm relocate_x64
+      - name: Run Capstone/Unicorn relocation oracle
+        run: |
+          python3 -m pip install --user capstone==5.0.7 unicorn==2.1.4
+          python3 tests/oracle/relocation_oracle.py build-host | tee relocation-oracle.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: relocation-oracle
+          path: relocation-oracle.txt
           if-no-files-found: ignore
 
   android-build:
@@ -91,3 +116,62 @@ jobs:
             build/tests/dobby_tests
             build/tests/libfixture*.so
           if-no-files-found: error
+
+  linux-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record ARM runner evidence
+        run: |
+          uname -a
+          uname -m
+          getconf PAGE_SIZE || true
+          lscpu || true
+          grep -m1 -E '^(Features|CPU architecture)' /proc/cpuinfo || true
+      - name: Build Linux native tests
+        run: |
+          cmake -S tests/linux -B build-linux-arm64 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-linux-arm64 -j4
+          python3 scripts/check_elf.py build-linux-arm64/libdobby.so
+      - name: Run Linux native tests on arm64
+        run: |
+          set -o pipefail
+          for group in hook instrument destroy codepatch plt resolver near patch module_memory stress soak; do
+            echo "=== $group ==="
+            LD_LIBRARY_PATH=$PWD/build-linux-arm64 timeout 120 ./build-linux-arm64/dobby_tests --group "$group" | tee "linux-arm64-$group.jsonl"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-arm64-results
+          path: linux-arm64-*.jsonl
+          if-no-files-found: ignore
+
+  linux-tsan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Linux native tests with ThreadSanitizer
+        run: |
+          cmake -S tests/linux -B build-linux-tsan -DCMAKE_BUILD_TYPE=Debug -DDOBBY_SANITIZE_THREAD=ON
+          cmake --build build-linux-tsan -j4
+          cmake -S tests/host -B build-host-tsan -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          cmake --build build-host-tsan -j4 --target host_tests
+      - name: Run TSan tests
+        env:
+          TSAN_OPTIONS: halt_on_error=1:report_bugs=1
+        run: |
+          set -o pipefail
+          ./build-host-tsan/host_tests | tee linux-tsan-host.txt
+          for group in destroy codepatch plt resolver near; do
+            echo "=== $group ==="
+            LD_LIBRARY_PATH=$PWD/build-linux-tsan timeout 180 ./build-linux-tsan/dobby_tests --group "$group" | tee "linux-tsan-$group.jsonl"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-tsan-results
+          path: linux-tsan-*.jsonl
+          if-no-files-found: ignore

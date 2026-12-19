@@ -59,7 +59,11 @@ Device/emulator tests are built with `-DDOBBY_BUILD_TESTS=ON`. The
 - a 16 KB page-size leg (`google_apis_ps16k`) that asserts the reported
   page size
 
+The build workflow also runs a Capstone/Unicorn relocation oracle,
+Linux aarch64 native tests, and scoped TSan tests. The emulator workflow
+has dispatch modes for 100,000-iteration soak and multi-minute stress.
 The `Fuzz` workflow runs libFuzzer targets for the x86 decoder, XZ
-decoder, and packed-relocation decoder (60 s per target on push, 30 min
-nightly). See `docs/PROGRESS.md` for current results and
+decoder, packed-relocation decoder, ELF parser, maps parser, and
+arm64/ARM/x86_64 relocation (60 s per target on push, 30 min nightly or
+by dispatch). See `docs/PROGRESS.md` for current results and
 `docs/LIMITATIONS.md` for known gaps.

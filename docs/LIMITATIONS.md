@@ -1,9 +1,12 @@
 # Limitations
 
-- GitHub-hosted KVM runners execute x86_64 emulator images. They do not prove
-  arm64 or armeabi-v7a runtime behavior, PAC/BTI/MTE hardware behavior, or
-  16 KB arm64 behavior. ARM results are compile and analysis results until a
-  device or ARM runner run exists.
+- GitHub-hosted KVM runners execute x86_64 emulator images. A Linux
+  aarch64 runner now proves native arm64 hook/instrument/PLT/resolver/
+  patch/stress/soak behavior on Linux, but it does not prove Android
+  arm64 or armeabi-v7a runtime behavior, bionic linker namespaces,
+  SELinux policy, PAC/BTI enforcement, MTE hardware behavior, or 16 KB
+  arm64 behavior. The ARM runner page size was 4096 and its CPU feature
+  list included PAC features, but no PAC/BTI/MTE enforcement test ran.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.
 - The 32-bit x86 ABI is unsupported because the frozen public header defines
@@ -35,10 +38,15 @@
   prove behavior under every targetSdk, SELinux policy, or Play-delivered
   split configuration. The dynamic-code-loading probe is recorded, not
   asserted, because policy depends on targetSdk and API level.
-- Fuzzing covers the x86 decoder, XZ decoder, and packed-relocation decoder.
-  ELF parsing, maps parsing, and arm64/arm relocation do not yet have fuzz
-  targets. Host coverage reporting covers the same host-testable units and
-  does not yet meet the plan targets for all core logic.
-- Relocation equivalence against an oracle (LLVM/Capstone decode plus
-  Unicorn execution) is not yet implemented; relocation is validated by
-  fixture prologues and the emulator hook/instrument sweep instead.
+- Fuzzing covers the x86 decoder, XZ decoder, packed-relocation decoder,
+  ELF parser, maps parser, and arm64/ARM/x86_64 relocation. A 30-minute
+  per-target run passed with no final-round findings, but fuzzing is not
+  a proof of absence of bugs.
+- Host coverage meets the plan targets only for the explicit denominator
+  listed in `docs/PROGRESS.md`; relocation implementations are validated
+  by the Capstone/Unicorn oracle and fuzzing rather than included in that
+  coverage denominator.
+- TSan coverage is scoped to host tests and Linux destroy/codepatch/PLT/
+  resolver/near groups. Full native TSan hook/instrument/patch/stress/
+  soak is not claimed because TSan instrumentation interacts with
+  self-modifying trampolines and the x86_64 trap gate.

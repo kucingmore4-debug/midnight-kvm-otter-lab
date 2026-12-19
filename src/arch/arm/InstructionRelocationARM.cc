@@ -421,7 +421,7 @@ static void ARMRelocateSingleInsn(relo_ctx_t *ctx, int32_t insn) {
     } else if (cond_field != 0xf && bits(uinsn, 25, 27) == 0b000 && bit(uinsn, 7) && bit(uinsn, 4) &&
                bits(uinsn, 5, 6) == 0) {
       if (bits(uinsn, 22, 27) == 0b000000 || bits(uinsn, 22, 27) == 0b000001) {
-        uint32_t fields[3] = {bits(uinsn, 12, 15), bits(uinsn, 8, 11), bits(uinsn, 0, 3)};
+        uint32_t fields[3] = {(uint32_t)bits(uinsn, 12, 15), (uint32_t)bits(uinsn, 8, 11), (uint32_t)bits(uinsn, 0, 3)};
         if (fields[0] == 15 || fields[1] == 15 || fields[2] == 15) {
           if (fields[0] == 12 || fields[1] == 12 || fields[2] == 12) {
             ctx->error = true;
@@ -977,7 +977,9 @@ void gen_arm_relocate_code(relo_ctx_t *ctx) {
     uint32_t relocated_off = turbo_assembler_->code_buffer()->size();
     ctx->relocated_offset_map[orig_off] = relocated_off;
 
-    arm_inst_t insn = *(arm_inst_t *)ctx->buffer_cursor;
+    arm_inst_t insn = 0;
+    size_t remaining = (size_t)(ctx->buffer + ctx->buffer_size - ctx->buffer_cursor);
+    memcpy(&insn, ctx->buffer_cursor, remaining < sizeof(insn) ? remaining : sizeof(insn));
 
     ARMRelocateSingleInsn(ctx, insn);
     DEBUG_LOG("[arm] Relocate arm insn: 0x%x", insn);
@@ -1012,7 +1014,9 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
 
     _ t1_nop();
 
-    thumb2_inst_t insn = *(thumb2_inst_t *)ctx->buffer_cursor;
+    thumb2_inst_t insn = 0;
+    size_t remaining = (size_t)(ctx->buffer + ctx->buffer_size - ctx->buffer_cursor);
+    memcpy(&insn, ctx->buffer_cursor, remaining < sizeof(insn) ? remaining : sizeof(insn));
 
     if (is_thumb2(insn)) {
       Thumb2RelocateSingleInsn(ctx, (uint16_t)insn, (uint16_t)(insn >> 16));

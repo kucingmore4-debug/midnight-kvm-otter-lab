@@ -115,8 +115,10 @@ fixture_branch:
   .globl fixture_call_rel
   .type fixture_call_rel, @function
 fixture_call_rel:
+  str x30, [sp, #-16]!
   bl fixture_helper
   add w0, w0, #1
+  ldr x30, [sp], #16
   ret
 
   .globl fixture_endbr

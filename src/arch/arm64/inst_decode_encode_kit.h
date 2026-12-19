@@ -89,7 +89,7 @@ static inline uint32_t encode_immhi_immlo_offset(uint32_t instr, int64_t offset)
 
 static inline int64_t decode_immhi_immlo_zero12_offset(uint32_t instr) {
   int64_t imm = decode_immhi_immlo_offset(instr);
-  imm = imm << 12;
+  imm = imm * 4096;
   return imm;
 }
 static inline uint32_t encode_immhi_immlo_zero12_offset(uint32_t instr, int64_t offset) {

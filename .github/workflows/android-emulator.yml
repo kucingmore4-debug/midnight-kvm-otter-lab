@@ -2,7 +2,7 @@ name: Android Emulator (KVM)
 
 on:
   push:
-    branches: [main, improve-dobby]
+    branches: [main, improve-dobby, deep-gates]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -10,17 +10,30 @@ on:
         description: Run full API matrix instead of PR matrix
         type: boolean
         default: false
+      mode:
+        description: Test mode
+        type: choice
+        options: [matrix, soak, stress]
+        default: matrix
+      soak_iters:
+        description: Soak iterations for soak mode
+        type: string
+        default: "100000"
+      stress_seconds:
+        description: Stress seconds for stress mode
+        type: string
+        default: "330"
   schedule:
     - cron: "17 3 * * *"
 
 jobs:
   emulator:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.full_matrix) && '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":31,"sdk":31,"target":"google_apis","page":4096},{"api":33,"sdk":33,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":35,"sdk":35,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384},{"api":"37.0","target":"google_apis","page":4096,"sdk":37}]' || '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384}]') }}
+        include: ${{ fromJSON(inputs.mode == 'soak' && '[{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384}]' || inputs.mode == 'stress' && '[{"api":34,"sdk":34,"target":"google_apis","page":4096}]' || (github.event_name == 'schedule' || inputs.full_matrix) && '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":31,"sdk":31,"target":"google_apis","page":4096},{"api":33,"sdk":33,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":35,"sdk":35,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384},{"api":"37.0","target":"google_apis","page":4096,"sdk":37}]' || '[{"api":30,"sdk":30,"target":"google_apis","page":4096},{"api":34,"sdk":34,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis","page":4096},{"api":36,"sdk":36,"target":"google_apis_ps16k","page":16384}]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -64,8 +77,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: EXPECTED_PAGE_SIZE=${{ matrix.page }} bash tests/run_tier_a.sh build tier-a-results && bash tests/run_corpus.sh build corpus-results && TARGET_SDK=${{ matrix.sdk }} bash tests/run_tier_b.sh build tier-b-results
-
+          script: MODE=${{ inputs.mode }} EXPECTED_PAGE_SIZE=${{ matrix.page }} TARGET_SDK=${{ matrix.sdk }} SOAK_ITERS=${{ inputs.soak_iters }} STRESS_SECONDS=${{ inputs.stress_seconds }} bash tests/run_emulator_mode.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

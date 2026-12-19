@@ -8,6 +8,7 @@
 #include <limits.h>
 #include <math.h>
 #include <pthread.h>
+#include <sched.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -15,7 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#if defined(__ANDROID__)
 #include <sys/system_properties.h>
+#endif
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -91,13 +94,13 @@ static void *void_stub() {
 static int fake_add_calls;
 static add_fn orig_add;
 static int fake_add(int a, int b) {
-  fake_add_calls++;
+  __atomic_add_fetch(&fake_add_calls, 1, __ATOMIC_RELAXED);
   return orig_add(a, b) + 100;
 }
 static int fake_add2_calls;
 static add_fn orig_add2;
 static int fake_add2(int a, int b) {
-  fake_add2_calls++;
+  __atomic_add_fetch(&fake_add2_calls, 1, __ATOMIC_RELAXED);
   return orig_add2(a, b) + 200;
 }
 
@@ -116,7 +119,7 @@ static bool case_hook_basic() {
 }
 
 static int fake_add_const(int a, int b) {
-  fake_add_calls++;
+  __atomic_add_fetch(&fake_add_calls, 1, __ATOMIC_RELAXED);
   return a + b + 100;
 }
 
@@ -615,7 +618,12 @@ static bool case_resolver_not_found() {
 }
 
 static bool case_resolver_libc() {
+#if defined(__ANDROID__)
   void *resolved = DobbySymbolResolver("libc.so", "malloc");
+#else
+  void *resolved = DobbySymbolResolver("libc.so.6", "malloc");
+#endif
+
   void *expected = dlsym(RTLD_DEFAULT, "malloc");
   CHECK(resolved != nullptr, "libc malloc not resolved");
   snprintf(g_detail, sizeof(g_detail), "resolved=%p dlsym=%p", resolved, expected);
@@ -842,8 +850,13 @@ static bool case_module_base_size() {
   snprintf(path, sizeof(path), "%s/libfixture.so", g_dir);
   CHECK(moduleBase(path) == base, "full path base");
   CHECK(moduleSize(path) == size, "full path size");
+#if defined(__ANDROID__)
   void *libc_base = moduleBase("libc.so");
   size_t libc_size = moduleSize("libc.so");
+#else
+  void *libc_base = moduleBase("libc.so.6");
+  size_t libc_size = moduleSize("libc.so.6");
+#endif
   CHECK(libc_base != nullptr && libc_size > 0, "libc base/size");
   void *malloc_addr = dlsym(RTLD_DEFAULT, "malloc");
   CHECK((uintptr_t)malloc_addr >= (uintptr_t)libc_base &&
@@ -960,13 +973,24 @@ static void stress_crash_handler(int sig, siginfo_t *info, void *uc) {
 #endif
 static volatile int stress_stop;
 static volatile int stress_bad;
+static long long stress_now_ms() {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
 static void *stress_worker(void *arg) {
-  (void)arg;
+  long long *calls = (long long *)arg;
+  long long local_calls = 0;
   while (!__atomic_load_n(&stress_stop, __ATOMIC_RELAXED)) {
-    int result = g_add(20, 22);
-    if (result != 42 && result != 142)
-      __atomic_store_n(&stress_bad, 1, __ATOMIC_RELAXED);
+    for (int i = 0; i < 256; i++) {
+      int result = g_add(20, 22);
+      if (result != 42 && result != 142)
+        __atomic_store_n(&stress_bad, 1, __ATOMIC_RELAXED);
+      local_calls++;
+    }
+    sched_yield();
   }
+  *calls = local_calls;
   return nullptr;
 }
 
@@ -979,23 +1003,47 @@ static bool case_stress_hook_destroy() {
   sigaction(SIGILL, &action, nullptr);
   sigaction(SIGBUS, &action, nullptr);
 #endif
+  const char *env = getenv("DOBBY_STRESS_SECONDS");
+  int seconds = env ? atoi(env) : 0;
   stress_stop = 0;
   stress_bad = 0;
   pthread_t threads[4];
+  long long calls[4] = {};
   for (int i = 0; i < 4; i++)
-    CHECK(pthread_create(&threads[i], nullptr, stress_worker, nullptr) == 0, "thread create");
-  for (int i = 0; i < 200; i++) {
+    CHECK(pthread_create(&threads[i], nullptr, stress_worker, &calls[i]) == 0, "thread create");
+  long long start = stress_now_ms();
+  long long deadline = start + (seconds > 0 ? (long long)seconds * 1000 : 0);
+  long long cycles = 0;
+  long long next_heartbeat = start + 30000;
+  while (seconds > 0 ? stress_now_ms() < deadline : cycles < 200) {
     if (DobbyHook((void *)g_add, (void *)fake_add, (void **)&orig_add) == 0) {
-      struct timespec ts = {0, 100000};
+      struct timespec ts = {0, (long)(100000 + (cycles % 10) * 100000)};
       nanosleep(&ts, nullptr);
       DobbyDestroy((void *)g_add);
+      cycles++;
+    } else {
+      struct timespec ts = {0, 1000000};
+      nanosleep(&ts, nullptr);
+    }
+    if (seconds >= 30 && stress_now_ms() >= next_heartbeat) {
+      fprintf(stderr, "stress heartbeat elapsed_ms=%lld cycles=%lld\n", stress_now_ms() - start, cycles);
+      fflush(stderr);
+      next_heartbeat += 30000;
     }
   }
   __atomic_store_n(&stress_stop, 1, __ATOMIC_RELAXED);
-  for (int i = 0; i < 4; i++)
+  long long total_calls = 0;
+  for (int i = 0; i < 4; i++) {
     pthread_join(threads[i], nullptr);
+    total_calls += calls[i];
+  }
+  long long elapsed = stress_now_ms() - start;
+  snprintf(g_detail, sizeof(g_detail), "seconds=%d elapsed_ms=%lld cycles=%lld calls=%lld", seconds, elapsed, cycles,
+           total_calls);
   CHECK(!stress_bad, "stress observed bad result");
   CHECK(g_add(20, 22) == 42, "stress restored");
+  if (seconds > 0)
+    CHECK(elapsed >= (long long)seconds * 1000, "stress elapsed %lld", elapsed);
   return true;
 }
 
@@ -1030,24 +1078,31 @@ static bool case_soak_hook_destroy() {
   int iterations = env ? atoi(env) : 10000;
   if (iterations <= 0)
     iterations = 10000;
-  // Warm up allocator pages and malloc arenas before measuring growth.
-  for (int i = 0; i < 1200; i++) {
+  int warmup = iterations >= 100000 ? 5000 : 1200;
+  for (int i = 0; i < warmup; i++) {
     CHECK(DobbyHook((void *)g_add, (void *)fake_add, (void **)&orig_add) == 0, "soak warmup hook %d", i);
     CHECK(DobbyDestroy((void *)g_add) == 0, "soak warmup destroy %d", i);
   }
   int maps_before = count_maps();
   int fds_before = count_fds();
+  int maps_mid = maps_before;
   for (int i = 0; i < iterations; i++) {
     CHECK(DobbyHook((void *)g_add, (void *)fake_add, (void **)&orig_add) == 0, "soak hook %d", i);
     CHECK(g_add(1, 2) == 103, "soak result %d", i);
     CHECK(DobbyDestroy((void *)g_add) == 0, "soak destroy %d", i);
+    if (i + 1 == iterations / 2)
+      maps_mid = count_maps();
+    if (iterations >= 100000 && (i + 1) % 10000 == 0) {
+      fprintf(stderr, "soak heartbeat iters=%d maps=%d fds=%d\n", i + 1, count_maps(), count_fds());
+      fflush(stderr);
+    }
   }
   int maps_after = count_maps();
   int fds_after = count_fds();
-  snprintf(g_detail, sizeof(g_detail), "iters=%d maps=%d->%d fds=%d->%d", iterations, maps_before, maps_after,
+  snprintf(g_detail, sizeof(g_detail), "iters=%d maps=%d->%d->%d fds=%d->%d", iterations, maps_before, maps_mid, maps_after,
            fds_before, fds_after);
   CHECK(g_add(1, 2) == 3, "soak restored");
-  if (fds_after > fds_before || maps_after > maps_before + 16)
+  if (fds_after > fds_before || maps_after > maps_before + 16 || maps_after > maps_mid + 16)
     return false;
   return true;
 }
@@ -1176,7 +1231,11 @@ static int run_case(const Case *test_case, long long *duration_ms) {
     pid_t waited = waitpid(pid, &status, WNOHANG);
     if (waited == pid)
       break;
-    if (now_ms() - start > 30000) {
+    const char *timeout_env = getenv("DOBBY_CASE_TIMEOUT_MS");
+    long long timeout_ms = timeout_env ? atoll(timeout_env) : 30000;
+    if (timeout_ms <= 0)
+      timeout_ms = 30000;
+    if (now_ms() - start > timeout_ms) {
       timed_out = true;
       kill(pid, SIGKILL);
       waitpid(pid, &status, 0);
@@ -1263,8 +1322,10 @@ int main(int argc, char **argv) {
   }
   if (!load_fixtures())
     return 2;
-  char sdk[PROP_VALUE_MAX] = "0";
+  char sdk[128] = "0";
+#if defined(__ANDROID__)
   __system_property_get("ro.build.version.sdk", sdk);
+#endif
 #if defined(__x86_64__)
   const char *abi = "x86_64";
 #elif defined(__aarch64__)

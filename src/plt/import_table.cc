@@ -308,7 +308,8 @@ static bool parse_dynamic(const RuntimeModule &module, DynInfo *out) {
       return false;
     int64_t tag = (int64_t)dynamic[i].d_tag;
     uintptr_t val = (uintptr_t)dynamic[i].d_un.d_val;
-    uintptr_t ptr = out->load_bias + (uintptr_t)dynamic[i].d_un.d_ptr;
+    uintptr_t raw_ptr = (uintptr_t)dynamic[i].d_un.d_ptr;
+    uintptr_t ptr = range_in_module(*out, raw_ptr, 1) ? raw_ptr : out->load_bias + raw_ptr;
     if (tag == DT_NULL)
       break;
     switch (tag) {

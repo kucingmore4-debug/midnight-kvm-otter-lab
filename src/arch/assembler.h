@@ -21,7 +21,10 @@ struct AssemblerBase {
     this->fixed_addr = fixed_addr;
   }
 
-  ~AssemblerBase() = default;
+  ~AssemblerBase() {
+    for (auto *data_label : data_labels)
+      delete data_label;
+  }
 
   size_t pc_offset() {
     return code_buffer_.size();

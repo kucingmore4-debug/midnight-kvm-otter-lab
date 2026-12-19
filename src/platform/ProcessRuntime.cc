@@ -2,6 +2,8 @@
 
 #include "platform/ProcessRuntime.h"
 #include "platform/xz_decoder.h"
+#include "platform/elf_parser.h"
+#include "platform/maps_parser.h"
 #include "memory/MemoryAllocator.h"
 #undef min
 #undef max
@@ -28,6 +30,21 @@
 extern "C" {
 __attribute__((weak)) int dl_iterate_phdr(int (*)(struct dl_phdr_info *, size_t, void *), void *);
 __attribute__((weak)) unsigned long getauxval(unsigned long);
+}
+
+
+static uintptr_t dynamic_ptr(uintptr_t load_bias, const ElfW(Phdr) *phdr, uint32_t phnum, uintptr_t value) {
+  if (phdr) {
+    for (uint32_t i = 0; i < phnum; i++) {
+      if (phdr[i].p_type != PT_LOAD)
+        continue;
+      uintptr_t start = load_bias + phdr[i].p_vaddr;
+      uintptr_t end = start + phdr[i].p_memsz;
+      if (value >= start && value < end)
+        return value;
+    }
+  }
+  return load_bias + value;
 }
 
 struct runtime_elf_ctx_t {
@@ -382,7 +399,7 @@ struct runtime_module_state_t {
           ssize_t soname_off = -1;
           for (ElfW(Dyn) * entry = dynamic; entry && entry->d_tag != DT_NULL; entry++) {
             if (DT_STRTAB == entry->d_tag)
-              dynstr = (const char *)(load_bias + entry->d_un.d_ptr);
+              dynstr = (const char *)dynamic_ptr(load_bias, phdr, phnum, (uintptr_t)entry->d_un.d_ptr);
             else if (DT_SONAME == entry->d_tag)
               soname_off = (ssize_t)entry->d_un.d_val;
           }
@@ -598,7 +615,9 @@ struct runtime_module_state_t {
     if (0 != self->decompress(self, debugdata_zip, (size_t)shdr_debugdata->sh_size, (uint8_t **)&debugdata,
                               &debugdata_sz))
       goto end;
-    if (debugdata_sz < sizeof(ElfW(Ehdr)))
+    elf_parser::Header parsed_elf;
+    if (!elf_parser::parse_header((const uint8_t *)debugdata, debugdata_sz, &parsed_elf) ||
+        parsed_elf.is64 != (sizeof(void *) == 8))
       goto end;
     {
       ElfW(Ehdr) *ehdr = (ElfW(Ehdr) *)debugdata;
@@ -682,26 +701,26 @@ struct runtime_module_state_t {
     for (ElfW(Dyn) * entry = dynamic; entry && entry->d_tag != DT_NULL; entry++) {
       switch (entry->d_tag) {
         case DT_SYMTAB:
-          ctx->dynsym = (ElfW(Sym) *)(ctx->load_bias + entry->d_un.d_ptr);
+          ctx->dynsym = (ElfW(Sym) *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr);
           break;
         case DT_STRTAB:
-          ctx->dynstr = (const char *)(ctx->load_bias + entry->d_un.d_ptr);
+          ctx->dynstr = (const char *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr);
           break;
         case DT_STRSZ:
           ctx->dynstr_len = (size_t)entry->d_un.d_val;
           break;
         case DT_HASH:
-          ctx->sysv_hash.buckets_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[0];
-          ctx->sysv_hash.chains_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[1];
-          ctx->sysv_hash.buckets = &(((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[2]);
+          ctx->sysv_hash.buckets_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[0];
+          ctx->sysv_hash.chains_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[1];
+          ctx->sysv_hash.buckets = &(((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[2]);
           ctx->sysv_hash.chains = &(ctx->sysv_hash.buckets[ctx->sysv_hash.buckets_cnt]);
           break;
         case DT_GNU_HASH:
-          ctx->gnu_hash.buckets_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[0];
-          ctx->gnu_hash.symoffset = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[1];
-          ctx->gnu_hash.bloom_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[2];
-          ctx->gnu_hash.bloom_shift = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[3];
-          ctx->gnu_hash.bloom = (const ElfW(Addr) *)(ctx->load_bias + entry->d_un.d_ptr + 16);
+          ctx->gnu_hash.buckets_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[0];
+          ctx->gnu_hash.symoffset = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[1];
+          ctx->gnu_hash.bloom_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[2];
+          ctx->gnu_hash.bloom_shift = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[3];
+          ctx->gnu_hash.bloom = (const ElfW(Addr) *)(dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr) + 16);
           ctx->gnu_hash.buckets = (const uint32_t *)(&(ctx->gnu_hash.bloom[ctx->gnu_hash.bloom_cnt]));
           ctx->gnu_hash.chains = (const uint32_t *)(&(ctx->gnu_hash.buckets[ctx->gnu_hash.buckets_cnt]));
           break;
@@ -992,6 +1011,7 @@ struct runtime_module_state_t {
                           &self->linker_init_mutex))
       return;
     auto init_body = [&]() {
+#if defined(__ANDROID__)
 #if defined(__LP64__)
       const char *linker_name = "linker64";
 #else
@@ -1018,6 +1038,7 @@ struct runtime_module_state_t {
       } else if (api >= 28) {
         self->linker_dlopen = self->lookup(self, ctx, "__loader_dlopen", 0);
       }
+#endif
     };
     init_body();
     self->init_end(&self->linker_inited, &self->linker_initializing, &self->linker_init_mutex);
@@ -1185,26 +1206,14 @@ stl::vector<MemRegion> ProcessRuntime::getMemoryLayout() {
         c = getc(fp);
       } while (c != EOF && c != '\n');
     }
-    addr_t region_start = 0, region_end = 0, region_offset = 0;
-    char permissions[5] = {'\0'};
-    uint8_t dev_major = 0, dev_minor = 0;
-    long inode = 0;
-    int path_index = 0;
-    if (sscanf(line_buffer,
-               "%" PRIxPTR "-%" PRIxPTR " %4c "
-               "%" PRIxPTR " %hhx:%hhx %ld %n",
-               &region_start, &region_end, permissions, &region_offset, &dev_major, &dev_minor, &inode,
-               &path_index) < 7) {
+    maps_parser::Entry entry;
+    if (!maps_parser::parse_line(line_buffer, &entry)) {
       ERROR_LOG("/proc/self/maps parse failed!");
       continue;
     }
-    int permission = 0;
-    if ('r' == permissions[0])
-      permission |= 1;
-    if ('w' == permissions[1])
-      permission |= 2;
-    if ('x' == permissions[2])
-      permission |= 4;
+    addr_t region_start = (addr_t)entry.start;
+    addr_t region_end = (addr_t)entry.end;
+    int permission = entry.perm;
     regions.push_back(MemRegion(region_start, region_end - region_start, permission));
   }
   for (size_t i = 1; i < regions.size(); i++) {

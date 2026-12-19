@@ -198,6 +198,8 @@ public:
   }
 
   ~ThumbTurboAssembler() {
+    for (auto *data_label : thumb_data_labels_)
+      delete data_label;
   }
 
   void T1_Ldr(Register rt, ThumbPseudoLabel *label) {
