@@ -3,13 +3,18 @@ set -euo pipefail
 build_dir="${1:?build dir required}"
 out_apk="${2:?output apk required}"
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-platform_jar=$(ls "$sdk"/platforms/android-*/android.jar 2>/dev/null | sort -V | tail -1)
+target_sdk="${TARGET_SDK:-34}"
+platform_jar=$(printf '%s\n' "$sdk"/platforms/android-*/android.jar 2>/dev/null | while read -r jar; do
+  api_name=$(basename "$(dirname "$jar")" | sed 's/android-//')
+  case "$api_name" in ''|*[!0-9]*) continue ;; esac
+  if [ "$api_name" -le "$target_sdk" ]; then echo "$api_name $jar"; fi
+done | sort -n | tail -1 | cut -d' ' -f2-)
 build_tools=$(ls -d "$sdk"/build-tools/* 2>/dev/null | sort -V | tail -1)
 if [ -z "$platform_jar" ] || [ -z "$build_tools" ]; then
   echo "Android SDK platform/build-tools not found under $sdk" >&2
   exit 1
 fi
-api=$(basename "$(dirname "$platform_jar")" | sed 's/android-//')
+api="$target_sdk"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/lib/x86_64"
