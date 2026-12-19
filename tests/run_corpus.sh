@@ -30,9 +30,11 @@ for lib in libc.so libm.so libdl.so liblog.so; do
   python3 - "$out_dir/$lib.symbols.tsv" "$out_dir/$lib.resolved.tsv" "$lib" "$load_start" <<'PY'
 import sys
 expected = {}
+sym_types = {}
 for line in open(sys.argv[1]):
     name, value, size, sym_type = line.rstrip("\n").split("\t")
     expected[name] = int(value, 16) - int(sys.argv[4], 16)
+    sym_types[name] = int(sym_type)
 resolved = {}
 for line in open(sys.argv[2]):
     parts = line.rstrip("\n").split("\t")
@@ -44,7 +46,9 @@ for name, value in expected.items():
     got = resolved.get(name)
     if got is None:
         missing.append(name)
-    elif got != value:
+    elif got != value and sym_types.get(name) != 10:
+        # GNU_IFUNC symbols resolve to the selected implementation, not
+        # the resolver address recorded in dynsym.
         mismatch.append((name, value, got))
 print(f"corpus {sys.argv[3]}: symbols={len(expected)} mismatch={len(mismatch)} missing={len(missing)}")
 for name, value, got in mismatch[:20]:
