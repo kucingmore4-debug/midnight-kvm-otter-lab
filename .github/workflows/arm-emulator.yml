@@ -165,7 +165,7 @@ jobs:
           deadline=$(( start + minutes * 60 ))
           export ANDROID_I_WANT_MY_TCG=yes
           nohup emulator -avd armtest -no-window -no-audio -no-boot-anim \
-            -no-snapshot -no-metrics -wipe-data -accel tcg -cores 2 -memory 2048 \
+            -no-snapshot -no-metrics -wipe-data -accel off -cores 2 -memory 2048 \
             -skin 720x1280 -gpu swiftshader_indirect -port 5554 \
             > arm-results/emulator.log 2>&1 &
           echo $! > arm-results/emulator.pid
