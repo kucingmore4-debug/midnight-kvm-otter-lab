@@ -381,8 +381,13 @@ static void float_callback(void *address, DobbyRegisterContext *ctx) {
   double replacement = 10.0;
   memcpy(&ctx->floating.regs.q1, &replacement, sizeof(double));
 #elif defined(__arm__)
-  instrument_seen_double = ctx->floating.regs.d0;
-  ctx->floating.regs.d1 = 10.0;
+  // armeabi-v7a softfp: double args travel in core register pairs.
+  uint64_t bits = ((uint64_t)ctx->general.regs.r1 << 32) | ctx->general.regs.r0;
+  memcpy(&instrument_seen_double, &bits, sizeof(double));
+  double replacement = 10.0;
+  memcpy(&bits, &replacement, sizeof(double));
+  ctx->general.regs.r2 = (uint32_t)bits;
+  ctx->general.regs.r3 = (uint32_t)(bits >> 32);
 #endif
 }
 
@@ -457,11 +462,19 @@ static size_t page_size() {
   return value > 0 ? (size_t)value : 4096;
 }
 
+static void *code_bytes(void *fn) {
+#if defined(__arm__)
+  return (void *)((uintptr_t)fn & ~(uintptr_t)1);
+#else
+  return fn;
+#endif
+}
+
 static bool case_codepatch_write_restore() {
   void *stub = patch_stub();
   CHECK(stub != nullptr, "stub missing");
   uint8_t before[16];
-  memcpy(before, stub, sizeof(before));
+  memcpy(before, code_bytes(stub), sizeof(before));
   long_fn fn = (long_fn)stub;
   long baseline = fn();
 #if defined(__x86_64__)
@@ -479,6 +492,7 @@ static bool case_codepatch_write_restore() {
   size_t code_size = sizeof(code);
 #endif
   CHECK(DobbyCodePatch(stub, code, (uint32_t)code_size) == 0, "code patch");
+  CHECK(memcmp(code_bytes(stub), code, code_size) == 0, "patched bytes");
   CHECK(fn() == 42, "patched result");
   CHECK(DobbyCodePatch(stub, before, (uint32_t)code_size) == 0, "restore patch");
   CHECK(fn() == baseline, "restored result");
@@ -488,12 +502,12 @@ static bool case_codepatch_write_restore() {
 static bool case_codepatch_invalid() {
   void *stub = patch_stub();
   uint8_t before[16];
-  memcpy(before, stub, sizeof(before));
+  memcpy(before, code_bytes(stub), sizeof(before));
   uint8_t code[4] = {0x90, 0x90, 0x90, 0xc3};
   CHECK(DobbyCodePatch(nullptr, code, 4) == -1, "null target accepted");
   CHECK(DobbyCodePatch(stub, nullptr, 4) == -1, "null buffer accepted");
   CHECK(DobbyCodePatch(stub, code, 0) == -1, "zero size accepted");
-  CHECK(memcmp(before, stub, sizeof(before)) == 0, "bytes changed");
+  CHECK(memcmp(before, code_bytes(stub), sizeof(before)) == 0, "bytes changed");
   size_t page = page_size();
   void *none = mmap(nullptr, page, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   CHECK(none != MAP_FAILED, "mmap none");

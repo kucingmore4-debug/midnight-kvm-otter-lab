@@ -21,7 +21,15 @@
   page_size 4096, all 46 tier A cases passing in the app process
   (`run_end` selected/pass 46, fail/crash 0; matrix
   5090446749118378089). That run used the manual Firebase Console
-  APK upload fallback on the free Spark plan. Still unproven:
+  APK upload fallback on the free Spark plan. armeabi-v7a was run
+  on a physical Galaxy S22 (SC-51C), API 36, 32-bit process, on
+  2026-12-19 (matrix 5356283631941984184) and FAILED: 41 pass,
+  3 fail (`hook.prologues`, `instrument.float_reg`,
+  `instrument.recursion`), 2 crash (`hook.float_double_args`
+  SIGILL, `codepatch.write_and_restore` SIGSEGV). armeabi-v7a
+  runtime is therefore not proven. Fixes for all five failures are
+  prepared on branch `fix-armeabi-v7a`; a physical re-run is still
+  required. Still unproven:
   armeabi-v7a runtime, physical arm64 outside API 34-36,
   PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
   (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but

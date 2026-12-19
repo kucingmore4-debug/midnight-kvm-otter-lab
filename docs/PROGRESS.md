@@ -304,3 +304,31 @@
   page_size 4096 and `run_end` selected/pass 46, fail/crash/skip 0.
   Physical arm64 tier A is now proven on API 34, 35, and 36.
   Matrix: https://console.firebase.google.com/project/midnight-kvm-otter-lab/testlab/histories/bh.bd5d595208e8f52c/matrices/7633583855990349287/details
+
+- Physical armeabi-v7a run FAILED (2026-12-19): Firebase Test Lab
+  Spark console instrumentation upload, Galaxy S22 (SC-51C), API 36,
+  32-bit armeabi-v7a process, matrix 5356283631941984184. Result:
+  46 cases, pass 41, fail 3, crash 2. Failures:
+  `hook.prologues` ("fake rip"), `instrument.float_reg` (seen double
+  13422125402789505024.000000), `instrument.recursion`
+  ("instrument fib"). Crashes: `hook.float_double_args` SIGILL
+  ILL_ILLOPC in an anonymous trampoline at offset 0x34, and
+  `codepatch.write_and_restore` SIGSEGV SEGV_MAPERR fault 0x1582 in
+  libfixture.so offset 0x1582 (caller offset 0x774f). armeabi-v7a
+  runtime is therefore NOT proven; fixes are being prepared on
+  branch `fix-armeabi-v7a` and a physical re-run is still required.
+  Root causes found and fixed on `fix-armeabi-v7a`: (1) Thumb literal
+  trampoline at 2-mod-4 targets encoded `ldr.w pc, [pc, #-0]`, loading
+  the literal 2 bytes early (`hook.prologues`, `hook.float_double_args`);
+  (2) IT blocks in prologues were rejected by Thumb relocation
+  (`instrument.recursion`); IT/ITE blocks now relocate verbatim and
+  contiguously, growing the origin window when the block crosses it;
+  (3) the ARM closure bridge stored d0-d31 at frame offset 80 instead
+  of the frozen context floating offset 88, and the instrument float
+  test read d0/d1 although armeabi-v7a softfp passes doubles in core
+  register pairs (`instrument.float_reg`); (4) `DobbyCodePatch` wrote
+  at the odd Thumb address instead of the code bytes
+  (`codepatch.write_and_restore`). Relocation oracle grew to 318
+  cases with IT/ITE and ldr+add-pc coverage. Physical re-run on the
+  Galaxy S22 (SC-51C) API 36 is still required; armeabi-v7a remains
+  unproven until it passes.

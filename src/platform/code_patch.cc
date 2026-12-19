@@ -522,8 +522,10 @@ static int patch_common(void *address, const uint8_t *buffer, uint32_t buffer_si
 
 PUBLIC int DobbyCodePatch(void *address, uint8_t *buffer, uint32_t buffer_size) {
 #if defined(__arm__)
-  // No ARM/Thumb info here; hook path knows mode.
-  int ret = patch_common(address, buffer, buffer_size, false, false);
+  // Odd address is a Thumb function pointer; patch the real code bytes.
+  bool thumb = ((uintptr_t)address & 1) != 0;
+  void *target = (void *)((uintptr_t)address & ~(uintptr_t)1);
+  int ret = patch_common(target, buffer, buffer_size, false, thumb);
 #else
   int ret = patch_common(address, buffer, buffer_size, true, false);
 #endif
