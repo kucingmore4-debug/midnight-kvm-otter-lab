@@ -29,6 +29,21 @@ __attribute__((weak)) int dl_iterate_phdr(int (*)(struct dl_phdr_info *, size_t,
 __attribute__((weak)) unsigned long getauxval(unsigned long);
 }
 
+
+static uintptr_t dynamic_ptr(uintptr_t load_bias, const ElfW(Phdr) *phdr, uint32_t phnum, uintptr_t value) {
+  if (phdr) {
+    for (uint32_t i = 0; i < phnum; i++) {
+      if (phdr[i].p_type != PT_LOAD)
+        continue;
+      uintptr_t start = load_bias + phdr[i].p_vaddr;
+      uintptr_t end = start + phdr[i].p_memsz;
+      if (value >= start && value < end)
+        return value;
+    }
+  }
+  return load_bias + value;
+}
+
 struct elf_ctx_t;
 
 static void get_syms(elf_ctx_t *ctx);
@@ -387,7 +402,7 @@ struct module_state_t {
           ssize_t soname_off = -1;
           for (ElfW(Dyn) * entry = dynamic; entry && entry->d_tag != DT_NULL; entry++) {
             if (DT_STRTAB == entry->d_tag)
-              dynstr = (const char *)(load_bias + entry->d_un.d_ptr);
+              dynstr = (const char *)dynamic_ptr(load_bias, phdr, phnum, (uintptr_t)entry->d_un.d_ptr);
             else if (DT_SONAME == entry->d_tag)
               soname_off = (ssize_t)entry->d_un.d_val;
           }
@@ -770,6 +785,7 @@ struct module_state_t {
                           &self->linker_init_mutex))
       return;
     auto init_body = [&]() {
+#if defined(__ANDROID__)
 #if defined(__LP64__)
       const char *linker_name = "linker64";
 #else
@@ -796,6 +812,7 @@ struct module_state_t {
       } else if (api >= 28) {
         self->linker_dlopen = self->lookup(self, ctx, "__loader_dlopen", 0);
       }
+#endif
     };
     init_body();
     self->init_end(&self->linker_inited, &self->linker_initializing, &self->linker_init_mutex);
@@ -1035,26 +1052,26 @@ int elf_ctx_init(elf_ctx_t *ctx, void *module_ptr) {
     for (ElfW(Dyn) * entry = dynamic; entry && entry->d_tag != DT_NULL; entry++) {
       switch (entry->d_tag) {
         case DT_SYMTAB:
-          ctx->dynsym = (ElfW(Sym) *)(ctx->load_bias + entry->d_un.d_ptr);
+          ctx->dynsym = (ElfW(Sym) *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr);
           break;
         case DT_STRTAB:
-          ctx->dynstr = (const char *)(ctx->load_bias + entry->d_un.d_ptr);
+          ctx->dynstr = (const char *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr);
           break;
         case DT_STRSZ:
           ctx->dynstr_len = (size_t)entry->d_un.d_val;
           break;
         case DT_HASH:
-          ctx->sysv_hash.buckets_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[0];
-          ctx->sysv_hash.chains_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[1];
-          ctx->sysv_hash.buckets = &(((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[2]);
+          ctx->sysv_hash.buckets_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[0];
+          ctx->sysv_hash.chains_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[1];
+          ctx->sysv_hash.buckets = &(((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[2]);
           ctx->sysv_hash.chains = &(ctx->sysv_hash.buckets[ctx->sysv_hash.buckets_cnt]);
           break;
         case DT_GNU_HASH:
-          ctx->gnu_hash.buckets_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[0];
-          ctx->gnu_hash.symoffset = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[1];
-          ctx->gnu_hash.bloom_cnt = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[2];
-          ctx->gnu_hash.bloom_shift = ((const uint32_t *)(ctx->load_bias + entry->d_un.d_ptr))[3];
-          ctx->gnu_hash.bloom = (const ElfW(Addr) *)(ctx->load_bias + entry->d_un.d_ptr + 16);
+          ctx->gnu_hash.buckets_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[0];
+          ctx->gnu_hash.symoffset = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[1];
+          ctx->gnu_hash.bloom_cnt = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[2];
+          ctx->gnu_hash.bloom_shift = ((const uint32_t *)dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr))[3];
+          ctx->gnu_hash.bloom = (const ElfW(Addr) *)(dynamic_ptr(ctx->load_bias, ctx->phdr, ctx->phnum, (uintptr_t)entry->d_un.d_ptr) + 16);
           ctx->gnu_hash.buckets = (const uint32_t *)(&(ctx->gnu_hash.bloom[ctx->gnu_hash.bloom_cnt]));
           ctx->gnu_hash.chains = (const uint32_t *)(&(ctx->gnu_hash.buckets[ctx->gnu_hash.buckets_cnt]));
           break;

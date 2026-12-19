@@ -27,11 +27,19 @@ if [ -n "${EXPECTED_PAGE_SIZE:-}" ]; then
   fi
 fi
 
-groups="hook instrument destroy codepatch plt resolver near patch module_memory stress soak"
+groups="${GROUPS:-hook instrument destroy codepatch plt resolver near patch module_memory stress soak}"
 overall=0
 for group in $groups; do
   echo "=== group $group ==="
-  adb shell "cd $remote && LD_LIBRARY_PATH=. ./dobby_tests --group $group" > "$out_dir/$group.jsonl" 2> "$out_dir/$group.stderr"
+  remote_env="LD_LIBRARY_PATH=."
+  for name in DOBBY_SOAK_ITERS DOBBY_STRESS_SECONDS DOBBY_CASE_TIMEOUT_MS; do
+    value="${!name:-}"
+    if [ -n "$value" ]; then
+      case "$value" in *[!0-9]*) echo "invalid $name=$value" >&2; exit 2;; esac
+      remote_env="$remote_env $name=$value"
+    fi
+  done
+  adb shell "cd $remote && $remote_env ./dobby_tests --group $group" > "$out_dir/$group.jsonl" 2> "$out_dir/$group.stderr"
   rc=$?
   cat "$out_dir/$group.jsonl"
   if [ -s "$out_dir/$group.stderr" ]; then
