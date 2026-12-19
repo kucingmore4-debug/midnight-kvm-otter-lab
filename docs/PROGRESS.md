@@ -135,3 +135,10 @@
   corpus resolution (libc 1474 symbols, mismatch 0) but instrument sweep
   crashed on `call_once`, another pthread primitive the machinery uses;
   it is now on the sweep deny-list.
+
+- Full matrix run 50419360183 at commit 9cd3805 passed all eight legs:
+  API 30, 31, 33, 34, 35, 36, API 36 16 KB, and API 37.0. Each leg ran
+  tier A (46 cases), corpus resolver + hook/instrument sweep, and tier B
+  APK. Build run 50419338590 and fuzz run 50419338989 also passed.
+  P0 gates are considered met for merge to `main`; remaining gaps are
+  recorded in `docs/LIMITATIONS.md`.

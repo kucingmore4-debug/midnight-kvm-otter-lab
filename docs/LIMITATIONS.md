@@ -14,10 +14,12 @@
   than the drain can fall into the overwritten tail. Quiesce callers when
   possible. Destroyed entries are quarantined (1024) before their blocks are
   recycled, so stale origin pointers remain valid only within that bound.
-- On x86_64, live patching installs a temporary int3 gate and a SIGTRAP
-  handler that chains to the previous handler for unrelated traps. A
-  debugger or another SIGTRAP consumer can interfere; patching code whose
-  final first byte is 0xcc is not supported while other threads may enter.
+- On x86_64, live patching installs a temporary int3 gate and SIGTRAP /
+  SIGUSR1 handlers that chain to previous handlers for unrelated signals.
+  Other threads are parked cooperatively during the patch when possible.
+  A debugger or another consumer of those signals can interfere; patching
+  code whose final first byte is 0xcc is not supported while other
+  threads may enter.
 - Instrument leave callbacks rely on the instrumented function returning
   normally. Tail calls, `longjmp`, and exceptions unwinding past the frame
   can skip or misattribute leave events; invocation tracking is bounded
