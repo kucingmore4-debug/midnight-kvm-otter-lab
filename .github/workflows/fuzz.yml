@@ -2,7 +2,7 @@ name: Fuzz
 
 on:
   push:
-    branches: [main, improve-dobby]
+    branches: [main, improve-dobby, deep-gates]
   pull_request:
   workflow_dispatch:
     inputs:

@@ -1,6 +1,8 @@
 #include "base/common.h"
 #include "platform/ProcessRuntime.h"
 #include "platform/xz_decoder.h"
+#include "platform/elf_parser.h"
+#include "platform/maps_parser.h"
 #include <elf.h>
 #include <link.h>
 #include <android/api-level.h>
@@ -601,7 +603,9 @@ struct module_state_t {
     if (0 != self->decompress(self, debugdata_zip, (size_t)shdr_debugdata->sh_size, (uint8_t **)&debugdata,
                               &debugdata_sz))
       goto end;
-    if (debugdata_sz < sizeof(ElfW(Ehdr)))
+    elf_parser::Header parsed_elf;
+    if (!elf_parser::parse_header((const uint8_t *)debugdata, debugdata_sz, &parsed_elf) ||
+        parsed_elf.is64 != (sizeof(void *) == 8))
       goto end;
     {
       ElfW(Ehdr) *ehdr = (ElfW(Ehdr) *)debugdata;

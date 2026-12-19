@@ -2,6 +2,8 @@
 
 #include "platform/ProcessRuntime.h"
 #include "platform/xz_decoder.h"
+#include "platform/elf_parser.h"
+#include "platform/maps_parser.h"
 #include "memory/MemoryAllocator.h"
 #undef min
 #undef max
@@ -598,7 +600,9 @@ struct runtime_module_state_t {
     if (0 != self->decompress(self, debugdata_zip, (size_t)shdr_debugdata->sh_size, (uint8_t **)&debugdata,
                               &debugdata_sz))
       goto end;
-    if (debugdata_sz < sizeof(ElfW(Ehdr)))
+    elf_parser::Header parsed_elf;
+    if (!elf_parser::parse_header((const uint8_t *)debugdata, debugdata_sz, &parsed_elf) ||
+        parsed_elf.is64 != (sizeof(void *) == 8))
       goto end;
     {
       ElfW(Ehdr) *ehdr = (ElfW(Ehdr) *)debugdata;
@@ -1185,26 +1189,14 @@ stl::vector<MemRegion> ProcessRuntime::getMemoryLayout() {
         c = getc(fp);
       } while (c != EOF && c != '\n');
     }
-    addr_t region_start = 0, region_end = 0, region_offset = 0;
-    char permissions[5] = {'\0'};
-    uint8_t dev_major = 0, dev_minor = 0;
-    long inode = 0;
-    int path_index = 0;
-    if (sscanf(line_buffer,
-               "%" PRIxPTR "-%" PRIxPTR " %4c "
-               "%" PRIxPTR " %hhx:%hhx %ld %n",
-               &region_start, &region_end, permissions, &region_offset, &dev_major, &dev_minor, &inode,
-               &path_index) < 7) {
+    maps_parser::Entry entry;
+    if (!maps_parser::parse_line(line_buffer, &entry)) {
       ERROR_LOG("/proc/self/maps parse failed!");
       continue;
     }
-    int permission = 0;
-    if ('r' == permissions[0])
-      permission |= 1;
-    if ('w' == permissions[1])
-      permission |= 2;
-    if ('x' == permissions[2])
-      permission |= 4;
+    addr_t region_start = (addr_t)entry.start;
+    addr_t region_end = (addr_t)entry.end;
+    int permission = entry.perm;
     regions.push_back(MemRegion(region_start, region_end - region_start, permission));
   }
   for (size_t i = 1; i < regions.size(); i++) {

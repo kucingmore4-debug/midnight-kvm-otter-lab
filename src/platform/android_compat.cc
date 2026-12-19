@@ -1,4 +1,5 @@
 #include "platform/android_compat.h"
+#include "platform/maps_parser.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,11 +27,11 @@ static bool read_regions(Region **out_regions, size_t *out_count) {
   size_t line_capacity = 0;
   ssize_t line_size;
   while ((line_size = getline(&line, &line_capacity, fp)) > 0) {
-    unsigned long start = 0;
-    unsigned long end = 0;
-    char perms[5] = {0};
-    if (sscanf(line, "%lx-%lx %4s", &start, &end, perms) != 3 || end <= start)
+    maps_parser::Entry entry;
+    if (!maps_parser::parse_line(line, &entry))
       continue;
+    unsigned long start = (unsigned long)entry.start;
+    unsigned long end = (unsigned long)entry.end;
     if (count == capacity) {
       size_t new_capacity = capacity ? capacity * 2 : 256;
       Region *grown = (Region *)realloc(regions, new_capacity * sizeof(Region));
@@ -44,11 +45,11 @@ static bool read_regions(Region **out_regions, size_t *out_count) {
       capacity = new_capacity;
     }
     int prot = 0;
-    if (perms[0] == 'r')
+    if (entry.perm & 1)
       prot |= PROT_READ;
-    if (perms[1] == 'w')
+    if (entry.perm & 2)
       prot |= PROT_WRITE;
-    if (perms[2] == 'x')
+    if (entry.perm & 4)
       prot |= PROT_EXEC;
     regions[count].start = (uintptr_t)start;
     regions[count].end = (uintptr_t)end;
