@@ -177,10 +177,10 @@ def arm64_cases(build):
     return count
 
 
-def check_arm(build, name, code, thumb=False, regs=None, cpsr=0x10):
+def check_arm(build, name, code, thumb=False, regs=None, cpsr=0x10, patch_size=None):
     capstone_check("thumb" if thumb else "arm", code, ORIGIN)
     origin = ORIGIN | (1 if thumb else 0)
-    relocated = relocate(build, "arm", origin, code)
+    relocated = relocate(build, "arm", origin, code, patch_size)
     assert relocated, f"arm {name} relocation failed"
     relocated_addr, relocated_code, _ = relocated
     states = []
@@ -205,7 +205,7 @@ def check_arm(build, name, code, thumb=False, regs=None, cpsr=0x10):
             for reg, value in regs.items():
                 mu.reg_write(reg, value)
         begin = relocated_addr if is_relocated else origin
-        outcome = run_until(mu, begin, {ORIGIN + len(code), TARGET})
+        outcome = run_until(mu, begin, {ORIGIN + (patch_size or len(code)), TARGET})
         state = {"outcome": outcome.get("pc"), "error": outcome.get("error")}
         for index in range(12):
             state[index] = mu.reg_read(UC_ARM_REG_R0 + index)
@@ -254,6 +254,17 @@ def arm_cases(build):
         regs = {UC_ARM_REG_R1: 0} if name == "cbz_taken" else None
         cpsr = 0x40000010 if name == "beq_taken" else 0x10
         count += check_arm(build, "thumb_" + name, code, thumb=True, regs=regs, cpsr=cpsr)
+    # IT block in prologue (recursive fib shape): cmp/it/bxlt/push.
+    fib = bytes.fromhex("0228b8bf7047b0b5")
+    count += check_arm(build, "thumb_it_bxlt_taken", fib, thumb=True, regs={UC_ARM_REG_R0: 1})
+    count += check_arm(build, "thumb_it_bxlt_not_taken", fib, thumb=True, regs={UC_ARM_REG_R0: 5})
+    # ITE block extending past the patch window.
+    ite = bytes.fromhex("02280cbf01200221")
+    count += check_arm(build, "thumb_ite_crossing", ite, thumb=True, regs={UC_ARM_REG_R0: 2}, patch_size=4)
+    count += check_arm(build, "thumb_ite_crossing_else", ite, thumb=True, regs={UC_ARM_REG_R0: 3}, patch_size=4)
+    # GOT-style prologue: ldr literal + add pc + deref, literal past patch.
+    rip = bytes.fromhex("0348784400680146") + b"\x00" * 8 + struct.pack("<I", DATA - ORIGIN - 6)
+    count += check_arm(build, "thumb_ldr_add_pc", rip, thumb=True, patch_size=8)
     rng = random.Random(555)
     for trial in range(50):
         words = []

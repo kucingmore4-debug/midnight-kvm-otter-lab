@@ -304,3 +304,16 @@
   page_size 4096 and `run_end` selected/pass 46, fail/crash/skip 0.
   Physical arm64 tier A is now proven on API 34, 35, and 36.
   Matrix: https://console.firebase.google.com/project/midnight-kvm-otter-lab/testlab/histories/bh.bd5d595208e8f52c/matrices/7633583855990349287/details
+
+- Physical armeabi-v7a run FAILED (2026-12-19): Firebase Test Lab
+  Spark console instrumentation upload, Galaxy S22 (SC-51C), API 36,
+  32-bit armeabi-v7a process, matrix 5356283631941984184. Result:
+  46 cases, pass 41, fail 3, crash 2. Failures:
+  `hook.prologues` ("fake rip"), `instrument.float_reg` (seen double
+  13422125402789505024.000000), `instrument.recursion`
+  ("instrument fib"). Crashes: `hook.float_double_args` SIGILL
+  ILL_ILLOPC in an anonymous trampoline at offset 0x34, and
+  `codepatch.write_and_restore` SIGSEGV SEGV_MAPERR fault 0x1582 in
+  libfixture.so offset 0x1582 (caller offset 0x774f). armeabi-v7a
+  runtime is therefore NOT proven; fixes are being prepared on
+  branch `fix-armeabi-v7a` and a physical re-run is still required.

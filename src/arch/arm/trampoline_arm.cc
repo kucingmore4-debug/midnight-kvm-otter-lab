@@ -31,7 +31,11 @@ static Trampoline *generate_thumb_trampoline(addr_t from, addr_t to) {
 #define _ thumb_turbo_assembler_.
 
   _ AlignThumbNop();
-  _ t2_ldr(pc, MemOperand(pc, 0));
+  // LDR literal base is Align(PC, 4); at a 2-mod-4 target the literal
+  // sits 2 bytes past that base, so imm must be 2, not 0.
+  addr_t insn_addr = from + thumb_turbo_assembler_.pc_offset();
+  int32_t literal_imm = (int32_t)((insn_addr + 4) - ((insn_addr + 4) & ~(addr_t)3));
+  _ t2_ldr(pc, MemOperand(pc, literal_imm));
   _ EmitAddress((uint32_t)to);
 
   auto tramp_block = thumb_turbo_assembler_.code_buffer()->dup();

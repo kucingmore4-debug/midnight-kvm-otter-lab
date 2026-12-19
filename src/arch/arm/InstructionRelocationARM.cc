@@ -26,6 +26,8 @@ typedef struct {
   ExecuteState curr_state;
   bool error;
   uint32_t patch_size;
+  int it_remaining = 0;
+  bool suppress_align = false;
   ThumbTurboAssembler *curr_assembler;
 
   stl::unordered_map<addr_t, ExecuteState> execute_state_map;
@@ -486,11 +488,44 @@ static void Thumb1RelocateSingleInsn(relo_ctx_t *ctx, int16_t insn) {
   if (ctx->error)
     return;
   if ((insn & 0xff00) == 0xbf00 && (insn & 0x000f) != 0) {
-    ctx->error = true;
+    // IT block: relocate verbatim and contiguously, but only when the
+    // whole block fits in the patch window and every block instruction
+    // is a plain Thumb-1 instruction with no PC-relative operand.
+    uint32_t mask = insn & 0x000f;
+    int lowest = 0;
+    while (lowest < 3 && !(mask & (1u << lowest)))
+      lowest++;
+    int block_len = 4 - lowest;
+    const uint8_t *cursor = ctx->buffer_cursor + Thumb1_INST_LEN;
+    // Block may extend past the patch window; origin size grows to
+    // cover it, like a split Thumb-2 instruction.
+    const uint8_t *end = ctx->buffer + ctx->buffer_size + 8;
+    for (int i = 0; i < block_len; i++) {
+      if (cursor + Thumb1_INST_LEN > end) {
+        ctx->error = true;
+        return;
+      }
+      uint16_t block_insn;
+      memcpy(&block_insn, cursor, sizeof(block_insn));
+      bool thumb2 = (block_insn & 0xf800) == 0xe800 || (block_insn & 0xf800) == 0xf000 ||
+                    (block_insn & 0xf800) == 0xf800;
+      bool pc_relative = (block_insn & 0xf800) == 0x4800 || (block_insn & 0xf800) == 0xa000 ||
+                         (block_insn & 0xf800) == 0xe000 || (block_insn & 0xf000) == 0xd000 ||
+                         (block_insn & 0xf500) == 0xb100 || (block_insn & 0xff00) == 0xbf00 ||
+                         ((block_insn & 0xffc0) == 0x4400 && ((block_insn >> 3) & 0xf) == 15);
+      if (thumb2 || pc_relative) {
+        ctx->error = true;
+        return;
+      }
+      cursor += Thumb1_INST_LEN;
+    }
+    ctx->it_remaining = block_len;
+    _ EmitInt16(insn);
     return;
   }
 
-  _ AlignThumbNop();
+  if (!ctx->suppress_align)
+    _ AlignThumbNop();
 
   uint32_t op = 0, rt = 0, rm = 0, rn = 0, rd = 0, shift = 0, cond = 0;
   int32_t offset = 0;
@@ -680,7 +715,8 @@ static void Thumb2RelocateSingleInsn(relo_ctx_t *ctx, thumb1_inst_t insn1, thumb
   if (ctx->error)
     return;
 
-  _ AlignThumbNop();
+  if (!ctx->suppress_align)
+    _ AlignThumbNop();
   if ((insn1 & 0xf800) == 0xf000 && (insn2 & 0x8000) == 0x8000) {
     uint32_t op1 = 0, op3 = 0;
     op1 = bits(insn1, 6, 9);
@@ -1007,16 +1043,23 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
 
   DEBUG_LOG("[arm] Thumb relocate %d start >>>>>", (int)ctx->buffer_size);
 
-  while (ctx->buffer_cursor < ctx->buffer + ctx->buffer_size) {
+  while (ctx->buffer_cursor < ctx->buffer + ctx->buffer_size || ctx->it_remaining > 0) {
     uint32_t orig_off = ctx->buffer_cursor - ctx->buffer;
     uint32_t relocated_off = turbo_assembler_->code_buffer()->size();
     ctx->relocated_offset_map[orig_off] = relocated_off;
 
-    _ t1_nop();
-
     thumb2_inst_t insn = 0;
-    size_t remaining = (size_t)(ctx->buffer + ctx->buffer_size - ctx->buffer_cursor);
+    // IT block may extend past the patch window into the function body.
+    size_t remaining = ctx->buffer_cursor < ctx->buffer + ctx->buffer_size
+                           ? (size_t)(ctx->buffer + ctx->buffer_size - ctx->buffer_cursor)
+                           : sizeof(insn);
     memcpy(&insn, ctx->buffer_cursor, remaining < sizeof(insn) ? remaining : sizeof(insn));
+
+    bool in_it_block = ctx->it_remaining > 0;
+    bool is_it_insn = ((uint16_t)insn & 0xff00) == 0xbf00 && ((uint16_t)insn & 0x000f) != 0;
+    ctx->suppress_align = in_it_block || is_it_insn;
+    if (!ctx->suppress_align)
+      _ t1_nop();
 
     if (is_thumb2(insn)) {
       Thumb2RelocateSingleInsn(ctx, (uint16_t)insn, (uint16_t)(insn >> 16));
@@ -1031,6 +1074,9 @@ void gen_thumb_relocate_code(relo_ctx_t *ctx) {
     } else {
       ctx->buffer_cursor += Thumb1_INST_LEN;
     }
+    if (in_it_block && ctx->it_remaining > 0)
+      ctx->it_remaining--;
+    ctx->suppress_align = false;
     if (ctx->error)
       break;
 
