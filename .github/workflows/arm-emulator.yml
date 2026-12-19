@@ -1,0 +1,174 @@
+name: ARM Android Emulator (experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: Android API level for the system image
+        type: string
+        default: "34"
+      abi:
+        description: System image ABI
+        type: choice
+        options: [arm64-v8a, armeabi-v7a]
+        default: arm64-v8a
+      target:
+        description: System image target
+        type: choice
+        options: [google_apis, google_apis_playstore, google_apis_ps16k, default]
+        default: google_apis
+      boot_timeout_minutes:
+        description: Minutes to wait for boot_completed
+        type: string
+        default: "15"
+
+jobs:
+  build-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache NDK r28c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r28c
+          key: ndk-r28c-linux
+      - name: Download NDK r28c
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip
+          rm ndk.zip
+      - name: Build arm64-v8a library and tests
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/android-ndk-r28c/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDOBBY_BUILD_TESTS=ON
+          cmake --build build -j4
+          python3 scripts/check_elf.py build/libdobby.so
+          file build/tests/dobby_tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-tests
+          path: |
+            build/libdobby.so
+            build/tests/dobby_tests
+            build/tests/libfixture*.so
+          if-no-files-found: error
+
+  arm-emulator:
+    needs: build-tests
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 50
+    env:
+      API: ${{ inputs.api }}
+      ABI: ${{ inputs.abi }}
+      TARGET: ${{ inputs.target }}
+      ANDROID_SDK_ROOT: ${{ github.workspace }}/android-sdk
+      ANDROID_HOME: ${{ github.workspace }}/android-sdk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-tests
+          path: build
+      - name: Runner diagnostics
+        run: |
+          mkdir -p arm-results
+          {
+            echo "== uname =="; uname -a; uname -m
+            echo "== /dev/kvm =="; ls -l /dev/kvm || echo "NO /dev/kvm"
+            echo "== pagesize =="; getconf PAGESIZE || true
+            echo "== lscpu =="; lscpu || true
+            echo "== cpuinfo =="; grep -m2 -E '^(Features|CPU architecture|CPU implementer|CPU part)' /proc/cpuinfo || true
+            echo "== java =="; java -version 2>&1 || echo "no java"
+            echo "== disk/mem =="; df -h .; free -h
+          } | tee arm-results/diagnostics.txt
+      - name: Install command line tools
+        run: |
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+          curl -fL --retry 3 -o cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
+          mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          rm cmdtools.zip
+          echo "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_SDK_ROOT/emulator" >> "$GITHUB_PATH"
+      - name: List available ARM system images
+        run: |
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --list > arm-results/sdkmanager-list.txt 2>&1 || true
+          echo "== arm64-v8a images =="
+          grep -E "system-images;android-[0-9.]+;[^;]+;arm64-v8a" arm-results/sdkmanager-list.txt | sed 's/ *|.*//' | sort -u | tee arm-results/arm64-images.txt
+          echo "== armeabi-v7a images =="
+          grep -E "system-images;android-[0-9.]+;[^;]+;armeabi-v7a" arm-results/sdkmanager-list.txt | sed 's/ *|.*//' | sort -u | tee arm-results/armeabi-images.txt
+          echo "== emulator packages =="
+          grep -E "^\s*emulator\s" arm-results/sdkmanager-list.txt | head -5 || true
+      - name: Install emulator and system image
+        run: |
+          image="system-images;android-${API};${TARGET};${ABI}"
+          echo "requested image: $image" | tee arm-results/image.txt
+          if ! grep -qF "$image" arm-results/sdkmanager-list.txt; then
+            echo "IMAGE NOT AVAILABLE: $image" | tee -a arm-results/image.txt
+            exit 1
+          fi
+          sdkmanager --install "platform-tools" "emulator" "$image" 2>&1 | tail -20
+          ls "$ANDROID_SDK_ROOT/emulator/" | head -30
+          file "$ANDROID_SDK_ROOT/emulator/emulator" || true
+          file "$ANDROID_SDK_ROOT/emulator/qemu/linux-aarch64/qemu-system-aarch64" 2>/dev/null || ls "$ANDROID_SDK_ROOT/emulator/qemu/" || true
+      - name: Create AVD and boot
+        run: |
+          set -x
+          echo no | avdmanager create avd -n armtest -k "system-images;android-${API};${TARGET};${ABI}" -d pixel_6 --force
+          emulator -list-avds
+          accel=""
+          if [ ! -e /dev/kvm ]; then accel="-accel off"; fi
+          nohup emulator -avd armtest -no-window -no-audio -no-boot-anim -no-snapshot \
+            -gpu swiftshader_indirect $accel -port 5554 > arm-results/emulator.log 2>&1 &
+          echo $! > arm-results/emulator.pid
+          adb wait-for-device || true
+          deadline=$(( $(date +%s) + ${{ inputs.boot_timeout_minutes }} * 60 ))
+          booted=""
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if ! kill -0 "$(cat arm-results/emulator.pid)" 2>/dev/null; then
+              echo "EMULATOR PROCESS DIED" | tee arm-results/boot.txt
+              tail -50 arm-results/emulator.log
+              exit 1
+            fi
+            val=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)
+            echo "$(date +%T) boot_completed=$val"
+            if [ "$val" = "1" ]; then booted=1; break; fi
+            sleep 15
+          done
+          if [ -z "$booted" ]; then
+            echo "BOOT TIMEOUT after ${{ inputs.boot_timeout_minutes }} minutes" | tee arm-results/boot.txt
+            tail -50 arm-results/emulator.log
+            adb devices || true
+            exit 1
+          fi
+          echo "BOOT OK" | tee arm-results/boot.txt
+          {
+            echo "ro.product.cpu.abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+            echo "ro.product.cpu.abilist=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+            echo "ro.build.version.sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "ro.build.version.release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+            echo "ro.product.model=$(adb shell getprop ro.product.model | tr -d '\r')"
+            echo "PAGE_SIZE=$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+            echo "uname=$(adb shell uname -a | tr -d '\r')"
+          } | tee arm-results/device.txt
+      - name: Run tier A tests on ARM emulator
+        run: |
+          ls -la build build/tests
+          bash tests/run_tier_a.sh build arm-tier-a-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm-emulator-results-api${{ inputs.api }}-${{ inputs.abi }}
+          path: |
+            arm-results
+            arm-tier-a-results
+          if-no-files-found: ignore
