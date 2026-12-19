@@ -1263,15 +1263,10 @@ static int run_case(const Case *test_case, long long *duration_ms) {
   return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 1;
 }
 
-static bool load_fixtures() {
-  ssize_t len = readlink("/proc/self/exe", g_dir, sizeof(g_dir) - 1);
-  if (len <= 0)
+static bool load_fixtures_from_dir(const char *dir) {
+  if (!dir || !*dir)
     return false;
-  g_dir[len] = '\0';
-  char *slash = strrchr(g_dir, '/');
-  if (!slash)
-    return false;
-  *slash = '\0';
+  snprintf(g_dir, sizeof(g_dir), "%s", dir);
   char path[PATH_MAX];
   snprintf(path, sizeof(path), "%s/libfixture.so", g_dir);
   g_fixture = dlopen(path, RTLD_NOW | RTLD_LOCAL);
@@ -1301,27 +1296,21 @@ static bool load_fixtures() {
          g_fixture_global && g_void_counter && g_call_dep_a && g_call_dep_b;
 }
 
-int main(int argc, char **argv) {
-  const char *group = nullptr;
-  bool list_only = false;
-  for (int i = 1; i < argc; i++) {
-    if (strcmp(argv[i], "--list") == 0)
-      list_only = true;
-    else if (strcmp(argv[i], "--group") == 0 && i + 1 < argc)
-      group = argv[++i];
-    else {
-      fprintf(stderr, "unknown argument: %s\n", argv[i]);
-      return 2;
-    }
-  }
+static bool load_fixtures() {
+  char exe[PATH_MAX];
+  ssize_t len = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+  if (len <= 0)
+    return false;
+  exe[len] = '\0';
+  char *slash = strrchr(exe, '/');
+  if (!slash)
+    return false;
+  *slash = '\0';
+  return load_fixtures_from_dir(exe);
+}
+
+static int run_cases(const char *group) {
   size_t count = sizeof(kCases) / sizeof(kCases[0]);
-  if (list_only) {
-    for (size_t i = 0; i < count; i++)
-      printf("%s %s\n", kCases[i].group, kCases[i].id);
-    return 0;
-  }
-  if (!load_fixtures())
-    return 2;
   char sdk[128] = "0";
 #if defined(__ANDROID__)
   __system_property_get("ro.build.version.sdk", sdk);
@@ -1366,3 +1355,38 @@ int main(int argc, char **argv) {
     return 2;
   return fail || crash ? 1 : 0;
 }
+
+#if defined(DOBBY_TEST_LIBRARY)
+extern "C" int dobby_run_tier_a(const char *native_lib_dir) {
+  if (!load_fixtures_from_dir(native_lib_dir)) {
+    printf("{\"event\":\"run_error\",\"detail\":\"load_fixtures failed\"}\n");
+    fflush(stdout);
+    return 2;
+  }
+  return run_cases(nullptr);
+}
+#else
+int main(int argc, char **argv) {
+  const char *group = nullptr;
+  bool list_only = false;
+  for (int i = 1; i < argc; i++) {
+    if (strcmp(argv[i], "--list") == 0)
+      list_only = true;
+    else if (strcmp(argv[i], "--group") == 0 && i + 1 < argc)
+      group = argv[++i];
+    else {
+      fprintf(stderr, "unknown argument: %s\n", argv[i]);
+      return 2;
+    }
+  }
+  if (list_only) {
+    size_t count = sizeof(kCases) / sizeof(kCases[0]);
+    for (size_t i = 0; i < count; i++)
+      printf("%s %s\n", kCases[i].group, kCases[i].id);
+    return 0;
+  }
+  if (!load_fixtures())
+    return 2;
+  return run_cases(group);
+}
+#endif

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="lab.dobby.firebase.test">
+    <application
+        android:label="Dobby Firebase Tests"
+        android:debuggable="true"
+        android:extractNativeLibs="true" />
+    <instrumentation
+        android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="lab.dobby.firebase"
+        android:handleProfiling="false"
+        android:functionalTest="false" />
+</manifest>

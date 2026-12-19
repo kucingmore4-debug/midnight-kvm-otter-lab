@@ -188,6 +188,7 @@ static void park_handler(int sig, siginfo_t *info, void *uc) {
 }
 
 static bool park_other_threads(uint8_t *addr, uint32_t size) {
+  int zero_park_attempts = 0;
   for (int attempt = 0; attempt < 100; attempt++) {
     int tids[1024];
     int count = 0;
@@ -219,11 +220,23 @@ static bool park_other_threads(uint8_t *addr, uint32_t size) {
         parked = true;
         break;
       }
+      // App processes may block SIGUSR1 in every thread (inherited signal
+      // mask) and deny ptrace, so nobody can ever park. Signal delivery to
+      // a runnable thread is immediate; if nobody parked after 2 ms a few
+      // times in a row, give up quickly and let the trap gate handle it
+      // instead of stalling every live patch for seconds.
+      if (i == 20 && __atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) == 0)
+        break;
       struct timespec pause_ts = {0, 100000};
       nanosleep(&pause_ts, nullptr);
     }
     if (parked)
       return true; // Caller patches, then calls release_parked_threads().
+    if (__atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) == 0 && ++zero_park_attempts >= 3) {
+      g_park_release = 1;
+      g_park_active = 0;
+      return false;
+    }
     g_park_release = 1;
     for (int i = 0; i < 200 && __atomic_load_n(&g_parked_count, __ATOMIC_SEQ_CST) > 0; i++) {
       struct timespec pause_ts = {0, 100000};

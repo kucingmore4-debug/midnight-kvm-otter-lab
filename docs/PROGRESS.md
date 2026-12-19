@@ -220,3 +220,56 @@
   per-step timeouts) after run 50428987634 hung in
   `adb wait-for-device` and was cancelled. The experiment workflow
   `.github/workflows/arm-emulator.yml` is manual-dispatch only.
+
+## 2026-12-19 Firebase Test Lab preparation
+
+- Branch `firebase-test-lab` prepares a physical arm64 proof path:
+  app + instrumentation test APKs (arm64-v8a, minSdk 26, targetSdk 35)
+  run the same 46 tier A native cases in-process via JNI under
+  AndroidJUnitRunner, with per-case JSON lines in logcat tag
+  `DobbyFirebase` including device abi/api/page_size. The native test
+  runner in `tests/native/main.cc` is now shared between the tier A
+  executable and the instrumentation library without changing cases.
+- Workflow `.github/workflows/firebase-test-lab.yml` builds and checks
+  arm64-v8a and x86_64 APKs (single ABI, ELF machine, stored entries,
+  16 KB load alignment), smoke-tests the instrumentation on the x86_64
+  KVM emulator, and only runs Test Lab on manual dispatch when the
+  dispatched. It authenticates keylessly with Workload Identity
+  Federation; no service account key exists and no credentials are in
+  the repo.
+- Research (`docs/research/firebase-test-lab.md`, accessed
+  2026-12-19): Test Lab is deprecated, execution supported until
+  2027-09-30, replaced by Developer Device Platform; Spark gives
+  5 physical + 10 virtual test runs/day, Blaze 30 physical +
+  60 virtual no-cost minutes/day then $5/hour physical and $1/hour
+  virtual; the device catalog is dynamic (`models list`/`describe`
+  must confirm physical arm64 model/API/ABI before a run, default
+  input `shiba`/36 is only a documented example); no 16 KB device is
+  documented. Owner steps are in `docs/firebase-test-lab.md`.
+- Owner setup on 2026-12-19: Firebase project
+  `midnight-kvm-otter-lab` (Spark, Analytics off, no billing);
+  testing/toolresults/iamcredentials/sts APIs enabled; service
+  account `ftl-ci@midnight-kvm-otter-lab.iam.gserviceaccount.com`
+  with `roles/cloudtestservice.testAdmin` and
+  `roles/serviceusage.serviceUsageConsumer`; Workload Identity
+  provider
+  `projects/97800140010/locations/global/workloadIdentityPools/github/providers/github`
+  restricted to this repo. Creating results bucket
+  `gs://ftl-results-97800140010` failed because billing is absent.
+  Owner decision: stay on Spark, try the Test Lab default bucket from
+  CI first (no `--results-bucket`), fall back to manual APK upload in
+  Firebase Console if the custom service account is denied
+  `storage.objects.create`, and treat Blaze only as a last option if
+  both Spark paths fail. No Test Lab run has happened
+  yet, so physical Android arm64 runtime is still unproven.
+- Harness verification run 50440807707 passed: APK builds for
+  arm64-v8a and x86_64 (single-ABI/ELF/alignment checks) and the
+  x86_64 KVM emulator instrumentation smoke test with all 46 cases
+  passing in the app process (`run_start` abi x86_64 api 34
+  page_size 4096, `run_end` selected/pass 46, fail/crash 0; stress
+  200 cycles, soak 10,000 iterations). This proves the harness, not
+  arm64 runtime. Fixes found by the smoke test: bundle the full
+  AndroidJUnitRunner dependency set (Kotlin stdlib, tracing, storage,
+  test annotation), allow slower stress/soak in the app process, and
+  fail fast in x86_64 live-patch parking when SIGUSR1 is blocked in
+  every thread so the trap gate takes over instead of stalling.
