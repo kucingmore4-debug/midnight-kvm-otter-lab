@@ -157,7 +157,7 @@ jobs:
         run: |
           cmake -S tests/linux -B build-linux-tsan -DCMAKE_BUILD_TYPE=Debug -DDOBBY_SANITIZE_THREAD=ON
           cmake --build build-linux-tsan -j4
-          cmake -S tests/host -B build-host-tsan -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          cmake -S tests/host -B build-host-tsan -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-fsanitize=thread -DCMAKE_CXX_FLAGS=-fsanitize=thread -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
           cmake --build build-host-tsan -j4 --target host_tests
       - name: Run TSan tests
         env:
