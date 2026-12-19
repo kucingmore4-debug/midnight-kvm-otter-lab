@@ -67,9 +67,9 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
     env:
-      API: ${{ inputs.api }}
-      ABI: ${{ inputs.abi }}
-      TARGET: ${{ inputs.target }}
+      API: ${{ inputs.api || '34' }}
+      ABI: ${{ inputs.abi || 'arm64-v8a' }}
+      TARGET: ${{ inputs.target || 'google_apis' }}
       ANDROID_SDK_ROOT: ${{ github.workspace }}/android-sdk
       ANDROID_HOME: ${{ github.workspace }}/android-sdk
     steps:
@@ -133,7 +133,7 @@ jobs:
             -gpu swiftshader_indirect $accel -port 5554 > arm-results/emulator.log 2>&1 &
           echo $! > arm-results/emulator.pid
           adb wait-for-device || true
-          deadline=$(( $(date +%s) + ${{ inputs.boot_timeout_minutes }} * 60 ))
+          deadline=$(( $(date +%s) + ${{ inputs.boot_timeout_minutes || '15' }} * 60 ))
           booted=""
           while [ "$(date +%s)" -lt "$deadline" ]; do
             if ! kill -0 "$(cat arm-results/emulator.pid)" 2>/dev/null; then
@@ -147,7 +147,7 @@ jobs:
             sleep 15
           done
           if [ -z "$booted" ]; then
-            echo "BOOT TIMEOUT after ${{ inputs.boot_timeout_minutes }} minutes" | tee arm-results/boot.txt
+            echo "BOOT TIMEOUT after ${{ inputs.boot_timeout_minutes || '15' }} minutes" | tee arm-results/boot.txt
             tail -50 arm-results/emulator.log
             adb devices || true
             exit 1
@@ -169,7 +169,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: arm-emulator-results-api${{ inputs.api }}-${{ inputs.abi }}
+          name: arm-emulator-results-api${{ inputs.api || '34' }}-${{ inputs.abi || 'arm64-v8a' }}
           path: |
             arm-results
             arm-tier-a-results
