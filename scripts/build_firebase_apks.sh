@@ -46,14 +46,14 @@ done
 deps="$work/deps"
 mkdir -p "$deps"
 fetch() {
-  curl -fL --retry 3 -o "$deps/$1" "$2"
+  curl -fL --retry 5 --retry-delay 5 -o "$deps/$1" "$2"
 }
 fetch runner.aar https://dl.google.com/dl/android/maven2/androidx/test/runner/1.6.2/runner-1.6.2.aar
 fetch monitor.aar https://dl.google.com/dl/android/maven2/androidx/test/monitor/1.7.2/monitor-1.7.2.aar
 fetch annotation.jar https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.9.1/annotation-1.9.1.jar
-fetch junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
-fetch hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
-fetch kotlin-stdlib.jar https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.jar
+fetch junit.jar https://maven-central.storage-download.googleapis.com/maven2/junit/junit/4.13.2/junit-4.13.2.jar
+fetch hamcrest.jar https://maven-central.storage-download.googleapis.com/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
+fetch kotlin-stdlib.jar https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.jar
 fetch tracing.aar https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.2.0/tracing-1.2.0.aar
 fetch storage.aar https://dl.google.com/dl/android/maven2/androidx/test/services/storage/1.5.0/storage-1.5.0.aar
 fetch test-annotation.aar https://dl.google.com/dl/android/maven2/androidx/test/annotation/1.0.1/annotation-1.0.1.aar
