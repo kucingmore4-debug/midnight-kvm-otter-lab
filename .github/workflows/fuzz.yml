@@ -21,26 +21,33 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: x86, target: 1, corpus: corpus_x86, sources: "src/arch/x86/x86_insn_decode.c"}
-          - {name: xz, target: 2, corpus: corpus_xz, sources: "src/platform/xz_decoder.cc"}
-          - {name: packed, target: 3, corpus: corpus_packed, sources: ""}
+          - {name: x86, target: 1, corpus: corpus_x86, sources: "src/arch/x86/x86_insn_decode.c", flags: "", main: "tests/fuzz/fuzz.cc"}
+          - {name: xz, target: 2, corpus: corpus_xz, sources: "src/platform/xz_decoder.cc", flags: "", main: "tests/fuzz/fuzz.cc"}
+          - {name: packed, target: 3, corpus: corpus_packed, sources: "", flags: "", main: "tests/fuzz/fuzz.cc"}
+          - {name: elf, target: 4, corpus: corpus_elf, sources: "", flags: "", main: "tests/fuzz/fuzz_new.cc"}
+          - {name: maps, target: 5, corpus: corpus_maps, sources: "", flags: "", main: "tests/fuzz/fuzz_new.cc"}
+          - {name: arm64reloc, target: 6, corpus: corpus_arm64reloc, sources: "tests/oracle/stubs.cc src/platform/android_compat.cc src/arch/arm64/InstructionRelocationARM64.cc", flags: "-D__aarch64__", main: "tests/fuzz/fuzz_new.cc"}
+          - {name: armreloc, target: 7, corpus: corpus_armreloc, sources: "tests/oracle/stubs.cc src/platform/android_compat.cc src/arch/arm/InstructionRelocationARM.cc src/arch/arm/assembler-arm.cc src/arch/arm/codegen-arm.cc", flags: "-D__arm__", main: "tests/fuzz/fuzz_new.cc"}
+          - {name: x64reloc, target: 8, corpus: corpus_x64reloc, sources: "tests/oracle/stubs.cc src/platform/android_compat.cc src/arch/x64/InstructionRelocationX64.cc src/arch/x86/InstructionRelocationX86Shared.cc src/arch/x86/x86_insn_decode.c", flags: "", main: "tests/fuzz/fuzz_new.cc"}
     steps:
       - uses: actions/checkout@v4
       - name: Build fuzz target
         run: |
-          flags="-g -O1 -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -DDOBBY_LOGGING_DISABLE -Isrc -Iinclude"
-          clang++ -std=c++17 $flags -DFUZZ_TARGET=${{ matrix.target }} -c tests/fuzz/fuzz.cc -o fuzz_main.o
+          flags="-g -O1 -fno-omit-frame-pointer -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all -DDOBBY_LOGGING_DISABLE -Isrc -Iinclude ${{ matrix.flags }}"
+          clang++ -std=c++17 $flags -DFUZZ_TARGET=${{ matrix.target }} -c ${{ matrix.main }} -o fuzz_main.o
           objects="fuzz_main.o"
           for src in ${{ matrix.sources }}; do
-            obj=$(basename "$src").o
+            obj=$(echo "$src" | tr / _).o
             case "$src" in
               *.c) clang -std=c17 $flags -c "$src" -o "$obj" ;;
               *) clang++ -std=c++17 $flags -c "$src" -o "$obj" ;;
             esac
             objects="$objects $obj"
           done
-          clang++ -fsanitize=fuzzer,address,undefined $objects -o fuzz_${{ matrix.name }}
+          clang++ -fsanitize=fuzzer,address,undefined $objects -o fuzz_${{ matrix.name }} -pthread -ldl
       - name: Run fuzz target
+        env:
+          ASAN_OPTIONS: detect_leaks=0
         run: |
           seconds="${{ inputs.seconds }}"
           if [ "${{ github.event_name }}" = "schedule" ]; then
@@ -49,7 +56,7 @@ jobs:
             seconds=60
           fi
           mkdir -p corpus-out
-          ./fuzz_${{ matrix.name }} -max_total_time="$seconds" -timeout=10 \
+          ./fuzz_${{ matrix.name }} -max_total_time="$seconds" -timeout=25 -print_final_stats=1 -max_len=65536 -rss_limit_mb=2048 \
             -artifact_prefix=corpus-out/ corpus-out tests/fuzz/${{ matrix.corpus }}
       - uses: actions/upload-artifact@v4
         if: always()

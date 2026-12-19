@@ -97,15 +97,21 @@ struct CodeMemBuffer : MemBuffer {
   using thumb2_inst_t = uint32_t;
   enum ExecuteState { ARMExecuteState, ThumbExecuteState };
   arm_inst_t LoadARMInst(uint32_t offset) {
-    return *(arm_inst_t *)(data() + offset);
+    arm_inst_t value;
+    memcpy(&value, data() + offset, sizeof(value));
+    return value;
   }
 
   thumb1_inst_t LoadThumb1Inst(uint32_t offset) {
-    return *(thumb1_inst_t *)(data() + offset);
+    thumb1_inst_t value;
+    memcpy(&value, data() + offset, sizeof(value));
+    return value;
   }
 
   thumb2_inst_t LoadThumb2Inst(uint32_t offset) {
-    return *(thumb2_inst_t *)(data() + offset);
+    thumb2_inst_t value;
+    memcpy(&value, data() + offset, sizeof(value));
+    return value;
   }
 
   void RewriteAddr(uint32_t offset, addr32_t addr) {
@@ -113,11 +119,11 @@ struct CodeMemBuffer : MemBuffer {
   }
 
   void RewriteARMInst(uint32_t offset, arm_inst_t instr) {
-    *(arm_inst_t *)(data() + offset) = instr;
+    memcpy(data() + offset, &instr, sizeof(instr));
   }
 
   void RewriteThumb1Inst(uint32_t offset, thumb1_inst_t instr) {
-    *(thumb1_inst_t *)(data() + offset) = instr;
+    memcpy(data() + offset, &instr, sizeof(instr));
   }
 
   void RewriteThumb2Inst(uint32_t offset, thumb2_inst_t instr) {
@@ -138,11 +144,13 @@ struct CodeMemBuffer : MemBuffer {
 #elif defined(TARGET_ARCH_ARM64)
   typedef int32_t arm64_inst_t;
   arm64_inst_t LoadInst(uint32_t offset) {
-    return *reinterpret_cast<int32_t *>(data() + offset);
+    arm64_inst_t value;
+    memcpy(&value, data() + offset, sizeof(value));
+    return value;
   }
 
   void RewriteInst(uint32_t offset, arm64_inst_t instr) {
-    *reinterpret_cast<arm64_inst_t *>(data() + offset) = instr;
+    memcpy(data() + offset, &instr, sizeof(instr));
   }
 #elif defined(TARGET_ARCH_X64)
   void FixBindLabel(int offset, int32_t disp) {

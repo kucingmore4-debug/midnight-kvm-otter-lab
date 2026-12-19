@@ -131,7 +131,8 @@ int relo_ctx_t::relocate(bool branch) {
     record_relo_start();
     relocated_off_map[origin_off() / 4] = (int32_t)relocated_off();
 
-    uint32_t inst = *(uint32_t *)origin_cursor();
+    uint32_t inst = 0;
+    memcpy(&inst, (void *)origin_cursor(), sizeof(inst));
     if ((inst & 0x1e000000) == 0x04000000 || (inst & 0x1e000000) == 0)
       return -1; // SVE/SME: closure has no z/p/za state
     if (inst_is_b_bl(inst)) {
