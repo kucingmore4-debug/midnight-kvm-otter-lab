@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.18)
 if(NOT DEFINED ANDROID_STL)
   set(ANDROID_STL system)
 endif()
-project(dobby VERSION 0.1.0 LANGUAGES C CXX)
+project(dobby VERSION 0.3.0 LANGUAGES C CXX)
 
 if(NOT ANDROID)
   message(FATAL_ERROR "dobby-android hanya mendukung Android")
