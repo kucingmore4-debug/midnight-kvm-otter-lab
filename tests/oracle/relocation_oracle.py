@@ -265,6 +265,10 @@ def arm_cases(build):
     # GOT-style prologue: ldr literal + add pc + deref, literal past patch.
     rip = bytes.fromhex("0348784400680146") + b"\x00" * 8 + struct.pack("<I", DATA - ORIGIN - 6)
     count += check_arm(build, "thumb_ldr_add_pc", rip, thumb=True, patch_size=8)
+    # Thumb-2 split by the patch window (softfp fadd prologue shape,
+    # where patch 10 cut a vmov in half): second halfword must survive.
+    split = bytes.fromhex("80b56f464ff001014ff02a007047")
+    count += check_arm(build, "thumb2_split", split, thumb=True, patch_size=10)
     rng = random.Random(555)
     for trial in range(50):
         words = []
