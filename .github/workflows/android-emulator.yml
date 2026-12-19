@@ -77,23 +77,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: |
-            if [ "${{ inputs.mode }}" = "soak" ]; then
-              EXPECTED_PAGE_SIZE=${{ matrix.page }} GROUPS=soak DOBBY_SOAK_ITERS=${{ inputs.soak_iters }} DOBBY_CASE_TIMEOUT_MS=900000 bash tests/run_tier_a.sh build tier-a-results
-              grep -q '"status":"pass"' tier-a-results/soak.jsonl
-              grep -q 'iters=${{ inputs.soak_iters }}' tier-a-results/soak.jsonl
-            elif [ "${{ inputs.mode }}" = "stress" ]; then
-              EXPECTED_PAGE_SIZE=${{ matrix.page }} GROUPS=stress DOBBY_STRESS_SECONDS=${{ inputs.stress_seconds }} DOBBY_CASE_TIMEOUT_MS=900000 bash tests/run_tier_a.sh build tier-a-results
-              grep -q '"status":"pass"' tier-a-results/stress.jsonl
-              grep -q 'seconds=${{ inputs.stress_seconds }}' tier-a-results/stress.jsonl
-            else
-              rc=0
-              EXPECTED_PAGE_SIZE=${{ matrix.page }} bash tests/run_tier_a.sh build tier-a-results || rc=1
-              bash tests/run_corpus.sh build corpus-results || rc=1
-              TARGET_SDK=${{ matrix.sdk }} bash tests/run_tier_b.sh build tier-b-results || rc=1
-              exit $rc
-            fi
-
+          script: MODE=${{ inputs.mode }} EXPECTED_PAGE_SIZE=${{ matrix.page }} TARGET_SDK=${{ matrix.sdk }} SOAK_ITERS=${{ inputs.soak_iters }} STRESS_SECONDS=${{ inputs.stress_seconds }} bash tests/run_emulator_mode.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
