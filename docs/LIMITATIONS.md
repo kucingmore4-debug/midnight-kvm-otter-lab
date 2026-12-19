@@ -15,19 +15,22 @@
   the macos-15 arm64 runner cannot initialize HVF
   (`HV_UNSUPPORTED`, nested virtualization unavailable) while this
   emulator build forces HVF for arm64 guests even with `-accel off`
-  and TCG opt-in. Android arm64 runtime therefore still requires a
-  physical device or a host with working nested virtualization.
-  A Firebase Test Lab path is prepared (branch `firebase-test-lab`,
-  app + instrumentation APKs running the 46 tier A cases on a physical
-  arm64 device, owner guide in `docs/firebase-test-lab.md`), but no
-  Test Lab run has happened yet, so it is not evidence until a run
-  passes. WIF auth is configured; creating a results bucket failed
-  without billing, so CI will try the Test Lab default bucket on Spark
-  and may be denied `storage.objects.create` for the custom service
-  account; the first CI dispatch (run 50441694028) was denied exactly
-  that way before any device test ran. Manual Firebase Console APK
-  upload is the next Spark fallback. Test Lab itself is
-  deprecated with execution supported until 2027-09-30.
+  and TCG opt-in. Android arm64 runtime on a physical device is now
+  proven for one configuration: Firebase Test Lab instrumentation
+  run on 2026-12-19, Pixel 8 (`shiba`), API 36, arm64-v8a,
+  page_size 4096, all 46 tier A cases passing in the app process
+  (`run_end` selected/pass 46, fail/crash 0; matrix
+  5090446749118378089). That run used the manual Firebase Console
+  APK upload fallback on the free Spark plan. Still unproven:
+  armeabi-v7a runtime, other Android versions on physical arm64,
+  PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
+  (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but
+  creating a results bucket failed without billing and the first CI
+  dispatch (run 50441694028) was denied `storage.objects.create` on
+  the Test Lab default bucket, so programmatic CI runs remain
+  blocked on Spark; console upload is the working Spark path. Test
+  Lab itself is deprecated with execution supported until
+  2027-09-30.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.
 - The 32-bit x86 ABI is unsupported because the frozen public header defines

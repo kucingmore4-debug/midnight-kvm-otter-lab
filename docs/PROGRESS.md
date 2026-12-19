@@ -284,3 +284,15 @@
   produced. Next Spark step is the manual Firebase Console APK upload
   fallback in `docs/firebase-test-lab.md`; Blaze remains only a last
   option if that also fails.
+
+- Physical Android arm64 proof (2026-12-19): manual Firebase Console
+  instrumentation upload on the free Spark plan ran the arm64-v8a
+  app + test APKs on a physical Pixel 8 (`shiba`), API 36. Result:
+  passed 1/1 in 2m 36s; logcat `DobbyFirebase` shows `run_start`
+  abi arm64-v8a, api 36, page_size 4096 and `run_end` selected 46,
+  pass 46, fail 0, crash 0, skip 0. Matrix:
+  https://console.firebase.google.com/project/midnight-kvm-otter-lab/testlab/histories/bh.bd5d595208e8f52c/matrices/5090446749118378089/details
+  An unintended default Robo run created during upload was cancelled
+  before running. Still unproven: armeabi-v7a runtime, physical
+  arm64 on other API levels, PAC/BTI/MTE enforcement, 16 KB arm64
+  hardware, Android 18.
