@@ -198,3 +198,25 @@
 - Android builds in run 50425346253 reported exactly 22 exports and
   16,384-byte load alignment for every ABI. Release `libdobby.so` sizes
   were about 1.1M (arm64-v8a), 1.1M (armeabi-v7a), and 1016K (x86_64).
+- ARM system image experiment (branch `arm-emulator`, 2026-12-19):
+  `sdkmanager --list` on the linux-aarch64 runner lists 111 arm64-v8a
+  system images (API 21 through 37.2; `google_apis` and `default`
+  broadly, `google_apis_playstore` from API 28, `google_apis_ps16k`
+  from API 35) and 24 armeabi-v7a images (API 10-25 only, nothing
+  modern). The ubuntu-24.04-arm runner (Neoverse-V3, 4 cores, page
+  size 4096, PAC/SVE feature flags, no MTE flag) has no `/dev/kvm`,
+  and `sdkmanager --install emulator` fails with "Failed to find
+  package 'emulator'": there is no Android Emulator build for a
+  linux-aarch64 host (diagnostics run 50431243079, job success).
+  The macos-15 arm64 runner (Apple M1 Virtual) does install the
+  emulator (37.3.10) and arm64-v8a images, and `emulator
+  -accel-check` reports Hypervisor.Framework, but actual boot of
+  API 34 and API 30 `google_apis;arm64-v8a` dies with
+  `HVF error: HV_UNSUPPORTED` / "failed to initialize HVF" because
+  nested virtualization is not available; `-accel off` with
+  `ANDROID_I_WANT_MY_TCG=yes` still forces HVF for an arm64 guest
+  in this emulator build (runs 50428987634, 50431243079,
+  50432531760). Boot waits now have hard deadlines (12-minute cap,
+  per-step timeouts) after run 50428987634 hung in
+  `adb wait-for-device` and was cancelled. The experiment workflow
+  `.github/workflows/arm-emulator.yml` is manual-dispatch only.

@@ -7,6 +7,16 @@
   SELinux policy, PAC/BTI enforcement, MTE hardware behavior, or 16 KB
   arm64 behavior. The ARM runner page size was 4096 and its CPU feature
   list included PAC features, but no PAC/BTI/MTE enforcement test ran.
+  An ARM system-image experiment (2026-12-19) confirmed the blocker is
+  the host tooling, not image availability: arm64-v8a images exist for
+  API 21-37.2 (including `google_apis_ps16k` from API 35) and
+  armeabi-v7a images only up to API 25, but the linux-aarch64 runner
+  has no `/dev/kvm` and no `emulator` SDK package for that host, and
+  the macos-15 arm64 runner cannot initialize HVF
+  (`HV_UNSUPPORTED`, nested virtualization unavailable) while this
+  emulator build forces HVF for arm64 guests even with `-accel off`
+  and TCG opt-in. Android arm64 runtime therefore still requires a
+  physical device or a host with working nested virtualization.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.
 - The 32-bit x86 ABI is unsupported because the frozen public header defines

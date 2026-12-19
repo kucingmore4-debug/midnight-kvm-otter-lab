@@ -1,0 +1,209 @@
+name: ARM Android Emulator (experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      api:
+        description: Android API level for the system image
+        type: string
+        default: "30"
+      abi:
+        description: System image ABI
+        type: choice
+        options: [arm64-v8a, armeabi-v7a]
+        default: arm64-v8a
+      target:
+        description: System image target
+        type: choice
+        options: [google_apis, google_apis_playstore, google_apis_ps16k, default]
+        default: google_apis
+      boot_timeout_minutes:
+        description: Minutes to wait for boot_completed (hard cap 12)
+        type: string
+        default: "12"
+
+jobs:
+  build-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache NDK r28c
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: android-ndk-r28c
+          key: ndk-r28c-linux
+      - name: Download NDK r28c
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fL --retry 3 -o ndk.zip https://dl.google.com/android/repository/android-ndk-r28c-linux.zip
+          unzip -q ndk.zip
+          rm ndk.zip
+      - name: Build arm64-v8a library and tests
+        run: |
+          cmake -S . -B build \
+            -DCMAKE_TOOLCHAIN_FILE=$PWD/android-ndk-r28c/build/cmake/android.toolchain.cmake \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-21 \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DDOBBY_BUILD_TESTS=ON
+          cmake --build build -j4
+          python3 scripts/check_elf.py build/libdobby.so
+          file build/tests/dobby_tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arm64-tests
+          path: |
+            build/libdobby.so
+            build/tests/dobby_tests
+            build/tests/libfixture*.so
+          if-no-files-found: error
+
+  linux-arm64-diagnostics:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    env:
+      ANDROID_SDK_ROOT: ${{ github.workspace }}/android-sdk
+      ANDROID_HOME: ${{ github.workspace }}/android-sdk
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner diagnostics
+        timeout-minutes: 5
+        run: |
+          mkdir -p arm-results
+          {
+            echo "== uname =="; uname -a; uname -m
+            echo "== /dev/kvm =="; ls -l /dev/kvm || echo "NO /dev/kvm"
+            echo "== pagesize =="; getconf PAGESIZE || true
+            echo "== lscpu =="; lscpu || true
+            echo "== cpuinfo =="; grep -m2 -E '^(Features|CPU architecture)' /proc/cpuinfo || true
+            echo "== java =="; java -version 2>&1 || echo "no java"
+          } | tee arm-results/diagnostics.txt
+      - name: List ARM system images and probe emulator package
+        timeout-minutes: 10
+        run: |
+          mkdir -p "$ANDROID_SDK_ROOT/cmdline-tools"
+          curl -fL --retry 3 -o cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          unzip -q cmdtools.zip -d "$ANDROID_SDK_ROOT/cmdline-tools"
+          mv "$ANDROID_SDK_ROOT/cmdline-tools/cmdline-tools" "$ANDROID_SDK_ROOT/cmdline-tools/latest"
+          rm cmdtools.zip
+          export PATH="$ANDROID_SDK_ROOT/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          timeout 300 sdkmanager --list > arm-results/sdkmanager-list.txt 2>&1 || true
+          grep -E "system-images;android-[0-9.]+;[^;]+;arm64-v8a" arm-results/sdkmanager-list.txt | sed 's/ *|.*//' | sort -u > arm-results/arm64-images.txt
+          grep -E "system-images;android-[0-9.]+;[^;]+;armeabi-v7a" arm-results/sdkmanager-list.txt | sed 's/ *|.*//' | sort -u > arm-results/armeabi-images.txt
+          echo "arm64 images: $(wc -l < arm-results/arm64-images.txt), armeabi images: $(wc -l < arm-results/armeabi-images.txt)"
+          grep -E "google_apis(_ps16k|_playstore)?;arm64-v8a" arm-results/arm64-images.txt | tail -20
+          set +e
+          timeout 120 sdkmanager --install "emulator" > arm-results/emulator-install.txt 2>&1
+          echo "emulator install rc=$?" | tee arm-results/conclusion.txt
+          tail -5 arm-results/emulator-install.txt
+          if [ -x "$ANDROID_SDK_ROOT/emulator/emulator" ]; then
+            echo "EMULATOR PACKAGE AVAILABLE on linux-aarch64" | tee -a arm-results/conclusion.txt
+          else
+            echo "EMULATOR PACKAGE NOT AVAILABLE on linux-aarch64 host" | tee -a arm-results/conclusion.txt
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: linux-arm64-diagnostics
+          path: arm-results
+          if-no-files-found: ignore
+
+  macos-arm64:
+    needs: build-tests
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      API: ${{ inputs.api || '30' }}
+      ABI: ${{ inputs.abi || 'arm64-v8a' }}
+      TARGET: ${{ inputs.target || 'google_apis' }}
+      BOOT_MINUTES: ${{ inputs.boot_timeout_minutes || '12' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm64-tests
+          path: build
+      - name: Runner diagnostics
+        timeout-minutes: 5
+        run: |
+          mkdir -p arm-results
+          {
+            echo "== uname =="; uname -a; uname -m
+            echo "== cpu =="; sysctl -n machdep.cpu.brand_string || true
+            echo "== hypervisor =="; sysctl kern.hv_support || echo "kern.hv_support unavailable"
+            echo "== pagesize =="; getconf PAGESIZE || true
+            echo "ANDROID_HOME=$ANDROID_HOME"
+          } | tee arm-results/macos-diagnostics.txt
+          echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/emulator" >> "$GITHUB_PATH"
+      - name: Install emulator and ARM system image
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          image="system-images;android-${API};${TARGET};${ABI}"
+          echo "requested image: $image" | tee arm-results/image.txt
+          sdkmanager --install "platform-tools" "emulator" "$image" 2>&1 | tail -5
+          file "$ANDROID_HOME/emulator/emulator" || true
+          emulator -version 2>&1 | head -3 | tee arm-results/emulator-version.txt || true
+          emulator -accel-check 2>&1 | tee arm-results/accel-check.txt || true
+      - name: Create AVD and boot with hard deadline
+        timeout-minutes: 18
+        run: |
+          set -x
+          echo no | avdmanager create avd -n armtest -k "system-images;android-${API};${TARGET};${ABI}" -d pixel_5 --force
+          minutes="$BOOT_MINUTES"
+          case "$minutes" in *[!0-9]*|"") minutes=12;; esac
+          if [ "$minutes" -gt 12 ]; then minutes=12; fi
+          start=$(date +%s)
+          deadline=$(( start + minutes * 60 ))
+          export ANDROID_I_WANT_MY_TCG=yes
+          nohup emulator -avd armtest -no-window -no-audio -no-boot-anim \
+            -no-snapshot -no-metrics -wipe-data -accel off -cores 2 -memory 2048 \
+            -skin 720x1280 -gpu swiftshader_indirect -port 5554 \
+            > arm-results/emulator.log 2>&1 &
+          echo $! > arm-results/emulator.pid
+          booted=""
+          while [ "$(date +%s)" -lt "$deadline" ]; do
+            if ! kill -0 "$(cat arm-results/emulator.pid)" 2>/dev/null; then
+              echo "EMULATOR PROCESS DIED after $(( $(date +%s) - start ))s" | tee arm-results/boot.txt
+              tail -30 arm-results/emulator.log
+              exit 1
+            fi
+            val=$(perl -e 'alarm 10; exec @ARGV' adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n' || true)
+            echo "$(date +%T) elapsed=$(( $(date +%s) - start ))s boot_completed=$val"
+            if [ "$val" = "1" ]; then booted=1; break; fi
+            sleep 15
+          done
+          if [ -z "$booted" ]; then
+            echo "BOOT TIMEOUT after ${minutes} minutes (accel off / TCG)" | tee arm-results/boot.txt
+            tail -30 arm-results/emulator.log
+            perl -e 'alarm 10; exec @ARGV' adb devices || true
+            kill "$(cat arm-results/emulator.pid)" 2>/dev/null || true
+            exit 1
+          fi
+          echo "BOOT OK in $(( $(date +%s) - start ))s" | tee arm-results/boot.txt
+          {
+            echo "ro.product.cpu.abi=$(adb shell getprop ro.product.cpu.abi | tr -d '\r')"
+            echo "ro.product.cpu.abilist=$(adb shell getprop ro.product.cpu.abilist | tr -d '\r')"
+            echo "ro.build.version.sdk=$(adb shell getprop ro.build.version.sdk | tr -d '\r')"
+            echo "ro.build.version.release=$(adb shell getprop ro.build.version.release | tr -d '\r')"
+            echo "ro.product.model=$(adb shell getprop ro.product.model | tr -d '\r')"
+            echo "PAGE_SIZE=$(adb shell getconf PAGE_SIZE | tr -d '\r')"
+            echo "uname=$(adb shell uname -a | tr -d '\r')"
+          } | tee arm-results/device.txt
+      - name: Run tier A tests on ARM emulator
+        timeout-minutes: 15
+        run: bash tests/run_tier_a.sh build arm-tier-a-results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: macos-arm64-results-api${{ inputs.api || '30' }}
+          path: |
+            arm-results
+            arm-tier-a-results
+          if-no-files-found: ignore
