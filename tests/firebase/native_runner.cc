@@ -1,16 +1,43 @@
 #include <jni.h>
 
-#include <cstdio>
-#include <string>
-#include <thread>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 extern "C" int dobby_run_tier_a(const char *native_lib_dir);
 
-extern "C" JNIEXPORT jstring JNICALL
-Java_lab_dobby_firebase_TierATest_nativeRunTierA(JNIEnv *env, jobject, jstring native_dir) {
+struct Reader {
+  int fd;
+  char *data;
+  size_t len;
+  size_t cap;
+};
+
+static void *read_all(void *arg) {
+  Reader *reader = static_cast<Reader *>(arg);
+  char buffer[4096];
+  ssize_t n;
+  while ((n = read(reader->fd, buffer, sizeof(buffer))) > 0) {
+    if (reader->len + static_cast<size_t>(n) + 64 > reader->cap) {
+      size_t cap = reader->cap ? reader->cap * 2 : 16384;
+      while (reader->len + static_cast<size_t>(n) + 64 > cap)
+        cap *= 2;
+      reader->data = static_cast<char *>(realloc(reader->data, cap));
+      reader->cap = cap;
+    }
+    memcpy(reader->data + reader->len, buffer, static_cast<size_t>(n));
+    reader->len += static_cast<size_t>(n);
+  }
+  return nullptr;
+}
+
+extern "C" JNIEXPORT jstring JNICALL Java_lab_dobby_firebase_TierATest_nativeRunTierA(JNIEnv *env, jobject,
+                                                                                      jstring native_dir) {
   const char *dir = env->GetStringUTFChars(native_dir, nullptr);
-  std::string dir_copy = dir ? dir : "";
+  char dir_copy[1024];
+  snprintf(dir_copy, sizeof(dir_copy), "%s", dir ? dir : "");
   if (dir)
     env->ReleaseStringUTFChars(native_dir, dir);
 
@@ -26,26 +53,27 @@ Java_lab_dobby_firebase_TierATest_nativeRunTierA(JNIEnv *env, jobject, jstring n
   dup2(pipefd[1], STDERR_FILENO);
   close(pipefd[1]);
 
-  std::string output;
-  std::thread reader([&] {
-    char buffer[4096];
-    ssize_t n;
-    while ((n = read(pipefd[0], buffer, sizeof(buffer))) > 0)
-      output.append(buffer, static_cast<size_t>(n));
-  });
+  Reader reader = {pipefd[0], nullptr, 0, 0};
+  pthread_t thread;
+  pthread_create(&thread, nullptr, read_all, &reader);
 
-  int rc = dobby_run_tier_a(dir_copy.c_str());
+  int rc = dobby_run_tier_a(dir_copy);
   fflush(stdout);
   fflush(stderr);
   dup2(saved_stdout, STDOUT_FILENO);
   dup2(saved_stderr, STDERR_FILENO);
   close(saved_stdout);
   close(saved_stderr);
-  reader.join();
+  pthread_join(thread, nullptr);
   close(pipefd[0]);
 
-  char tail[64];
-  snprintf(tail, sizeof(tail), "rc=%d\n", rc);
-  output += tail;
-  return env->NewStringUTF(output.c_str());
+  if (!reader.data) {
+    reader.data = static_cast<char *>(malloc(64));
+    reader.len = 0;
+  }
+  reader.len += static_cast<size_t>(snprintf(reader.data + reader.len, 64, "rc=%d\n", rc));
+  reader.data[reader.len] = '\0';
+  jstring result = env->NewStringUTF(reader.data);
+  free(reader.data);
+  return result;
 }
