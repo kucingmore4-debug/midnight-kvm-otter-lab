@@ -255,7 +255,10 @@
   provider
   `projects/97800140010/locations/global/workloadIdentityPools/github/providers/github`
   restricted to this repo. Creating results bucket
-  `gs://ftl-results-97800140010` failed because billing is absent, so
-  the CI run must explicitly attempt the Test Lab default bucket and
-  may still be blocked by IAM/billing. No Test Lab run has happened
+  `gs://ftl-results-97800140010` failed because billing is absent.
+  Owner decision: stay on Spark, try the Test Lab default bucket from
+  CI first (no `--results-bucket`), fall back to manual APK upload in
+  Firebase Console if the custom service account is denied
+  `storage.objects.create`, and treat Blaze only as a last option if
+  both Spark paths fail. No Test Lab run has happened
   yet, so physical Android arm64 runtime is still unproven.

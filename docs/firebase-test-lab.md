@@ -51,15 +51,25 @@ jangka pendek jalur ini sah; detailnya di
   `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT`, dan
   `FIREBASE_RESULTS_BUCKET` bila bucket tersedia.
 - Bucket hasil `gs://ftl-results-97800140010` **gagal dibuat** karena
-  billing account tidak ada. Jadi jalur CI programmatic belum tentu
-  gratis penuh walaupun kuota Spark ada: workflow akan mencoba bucket
-  default Test Lab dengan service account WIF, tetapi dokumentasi
-  resmi mensyaratkan `roles/editor` untuk bucket default. Bila run
-  gagal di tahap bucket/IAM, pilihan berikutnya adalah keputusan
-  pemilik untuk mengaktifkan Blaze/billing lalu membuat bucket hasil
-  sendiri dan mengisi `FIREBASE_RESULTS_BUCKET`, atau menjalankan
-  test dari Firebase Console. Jangan menganggap kegagalan bucket
-  sebagai hasil test.
+  billing account tidak ada. Keputusan pemilik: **tetap Spark dan coba
+  tanpa bucket sendiri dulu**. Workflow tidak mensyaratkan bucket
+  custom dan menjalankan `gcloud` tanpa `--results-bucket`, memakai
+  bucket default Test Lab. Risikonya: service account custom
+  `ftl-ci@...` bisa ditolak `storage.objects.create` pada bucket
+  default (dokumentasi resmi mensyaratkan `roles/editor` untuk bucket
+  default). Kegagalan seperti itu adalah blocker IAM, bukan hasil
+  test.
+- Fallback Spark bila CI ditolak: unduh artifact
+  `firebase-apks-arm64-v8a` dari workflow, lalu di Firebase Console
+  project `midnight-kvm-otter-lab` buka Test Lab, buat instrumentation
+  test, upload `dobby-firebase-app-arm64-v8a.apk` sebagai app APK dan
+  `dobby-firebase-test-arm64-v8a.apk` sebagai test APK, pilih satu
+  device physical arm64/API yang tersedia, dan jalankan. Baca logcat
+  tag `DobbyFirebase` dari hasil matrix seperti jalur CI.
+- Blaze/billing **bukan** rekomendasi default. Itu hanya opsi terakhir
+  bila jalur CI default-bucket dan upload manual Console sama-sama
+  gagal di Spark; saat itu baru buat bucket sendiri dan isi variable
+  `FIREBASE_RESULTS_BUCKET`.
 
 ## Verifikasi device sebelum run pertama
 
@@ -129,7 +139,8 @@ gcloud firebase test android run \
 - Blaze: 30 menit physical + 60 menit virtual gratis per hari, lalu
   $5/jam physical dan $1/jam virtual, dihitung per menit eksekusi
   test saja. Bucket hasil sendiri juga kena biaya storage kecil.
-- Matikan risiko biaya: jangan aktifkan Blaze/billing tanpa keputusan
-  eksplisit pemilik. Bila akhirnya diaktifkan hanya untuk bucket,
-  pasang budget alert, pakai satu device tanpa rerun, lalu pertimbangkan
-  melepas billing account setelah bukti didapat.
+- Matikan risiko biaya: tetap Spark, coba default bucket lewat CI,
+  lalu fallback upload manual Firebase Console. Blaze hanya opsi bila
+  dua jalur Spark itu gagal, dan hanya dengan keputusan eksplisit
+  pemilik; bila dipakai, pasang budget alert dan satu device tanpa
+  rerun.

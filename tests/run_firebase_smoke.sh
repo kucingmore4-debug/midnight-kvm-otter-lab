@@ -28,6 +28,13 @@ while kill -0 "$instrument_pid" 2>/dev/null; do
   adb logcat -d -s DobbyFirebase > "$out_dir/logcat.txt" 2>/dev/null || true
   echo "instrumentation running ${elapsed}s; logcat lines: $(wc -l < "$out_dir/logcat.txt")"
   tail -n 5 "$out_dir/logcat.txt" || true
+  adb logcat -d -s AndroidRuntime > "$out_dir/android-runtime.txt" 2>/dev/null || true
+  if grep -q "FATAL EXCEPTION" "$out_dir/android-runtime.txt"; then
+    echo "instrumentation process crashed; stopping early" >&2
+    cat "$out_dir/android-runtime.txt" >&2
+    kill "$instrument_pid" 2>/dev/null || true
+    break
+  fi
 done
 wait "$instrument_pid"
 rc=$?

@@ -144,7 +144,7 @@ jobs:
             missing=1
           fi
           if [ -z "$FIREBASE_RESULTS_BUCKET" ]; then
-            echo "::warning::No results bucket is configured. Bucket creation failed without billing, so this run attempts the Test Lab default bucket with the WIF service account. That may fail if the default bucket requires roles/editor or Blaze/billing; see docs/firebase-test-lab.md."
+            echo "::warning::Owner decision: stay on Spark and try without a custom results bucket. This run uses the Test Lab default bucket (no --results-bucket). The custom WIF service account may be denied storage.objects.create; if so, use the Firebase Console manual APK upload fallback documented in docs/firebase-test-lab.md."
           fi
           exit $missing
       - name: Authenticate to Google Cloud (Workload Identity Federation)
