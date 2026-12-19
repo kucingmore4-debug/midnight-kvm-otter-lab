@@ -262,3 +262,14 @@
   `storage.objects.create`, and treat Blaze only as a last option if
   both Spark paths fail. No Test Lab run has happened
   yet, so physical Android arm64 runtime is still unproven.
+- Harness verification run 50440807707 passed: APK builds for
+  arm64-v8a and x86_64 (single-ABI/ELF/alignment checks) and the
+  x86_64 KVM emulator instrumentation smoke test with all 46 cases
+  passing in the app process (`run_start` abi x86_64 api 34
+  page_size 4096, `run_end` selected/pass 46, fail/crash 0; stress
+  200 cycles, soak 10,000 iterations). This proves the harness, not
+  arm64 runtime. Fixes found by the smoke test: bundle the full
+  AndroidJUnitRunner dependency set (Kotlin stdlib, tracing, storage,
+  test annotation), allow slower stress/soak in the app process, and
+  fail fast in x86_64 live-patch parking when SIGUSR1 is blocked in
+  every thread so the trap gate takes over instead of stalling.

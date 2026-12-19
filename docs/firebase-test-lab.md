@@ -23,8 +23,8 @@ jangka pendek jalur ini sah; detailnya di
   AndroidJUnitRunner; 46 kasus native jalan fork-isolated seperti
   tier A, hasil per kasus berupa baris JSON di logcat tag
   `DobbyFirebase`, termasuk `abi`, `api`, dan `page_size` device.
-- Workflow `.github/workflows/firebase-test-lab.yml` (manual dispatch;
-  push ke branch `firebase-test-lab` hanya build + smoke x86_64):
+- Workflow `.github/workflows/firebase-test-lab.yml` (manual dispatch
+  saja):
   build APK arm64-v8a dan x86_64, cek isi APK (ABI tunggal, ELF
   machine, alignment 16 KB), upload artifact, smoke test
   instrumentation yang sama di emulator KVM x86_64, dan job Test Lab
