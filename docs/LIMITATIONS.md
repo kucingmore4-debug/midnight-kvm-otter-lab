@@ -27,7 +27,9 @@
   3 fail (`hook.prologues`, `instrument.float_reg`,
   `instrument.recursion`), 2 crash (`hook.float_double_args`
   SIGILL, `codepatch.write_and_restore` SIGSEGV). armeabi-v7a
-  runtime is therefore not proven. Still unproven:
+  runtime is therefore not proven. Fixes for all five failures are
+  prepared on branch `fix-armeabi-v7a`; a physical re-run is still
+  required. Still unproven:
   armeabi-v7a runtime, physical arm64 outside API 34-36,
   PAC/BTI/MTE enforcement, and 16 KB page size on arm64 hardware
   (the Pixel 8 run was 4 KB). WIF auth is configured for CI, but

@@ -512,7 +512,7 @@ static void Thumb1RelocateSingleInsn(relo_ctx_t *ctx, int16_t insn) {
       bool pc_relative = (block_insn & 0xf800) == 0x4800 || (block_insn & 0xf800) == 0xa000 ||
                          (block_insn & 0xf800) == 0xe000 || (block_insn & 0xf000) == 0xd000 ||
                          (block_insn & 0xf500) == 0xb100 || (block_insn & 0xff00) == 0xbf00 ||
-                         ((block_insn & 0xffc0) == 0x4400 && ((block_insn >> 3) & 0xf) == 15);
+                         ((block_insn & 0xfc00) == 0x4400 && ((block_insn >> 3) & 0xf) == 15);
       if (thumb2 || pc_relative) {
         ctx->error = true;
         return;

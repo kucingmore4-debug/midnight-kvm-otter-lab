@@ -317,3 +317,18 @@
   libfixture.so offset 0x1582 (caller offset 0x774f). armeabi-v7a
   runtime is therefore NOT proven; fixes are being prepared on
   branch `fix-armeabi-v7a` and a physical re-run is still required.
+  Root causes found and fixed on `fix-armeabi-v7a`: (1) Thumb literal
+  trampoline at 2-mod-4 targets encoded `ldr.w pc, [pc, #-0]`, loading
+  the literal 2 bytes early (`hook.prologues`, `hook.float_double_args`);
+  (2) IT blocks in prologues were rejected by Thumb relocation
+  (`instrument.recursion`); IT/ITE blocks now relocate verbatim and
+  contiguously, growing the origin window when the block crosses it;
+  (3) the ARM closure bridge stored d0-d31 at frame offset 80 instead
+  of the frozen context floating offset 88, and the instrument float
+  test read d0/d1 although armeabi-v7a softfp passes doubles in core
+  register pairs (`instrument.float_reg`); (4) `DobbyCodePatch` wrote
+  at the odd Thumb address instead of the code bytes
+  (`codepatch.write_and_restore`). Relocation oracle grew to 318
+  cases with IT/ITE and ldr+add-pc coverage. Physical re-run on the
+  Galaxy S22 (SC-51C) API 36 is still required; armeabi-v7a remains
+  unproven until it passes.
