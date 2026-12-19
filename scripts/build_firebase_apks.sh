@@ -53,9 +53,10 @@ fetch monitor.aar https://dl.google.com/dl/android/maven2/androidx/test/monitor/
 fetch annotation.jar https://dl.google.com/dl/android/maven2/androidx/annotation/annotation/1.9.1/annotation-1.9.1.jar
 fetch junit.jar https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar
 fetch hamcrest.jar https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar
+fetch kotlin-stdlib.jar https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/1.9.24/kotlin-stdlib-1.9.24.jar
 (cd "$deps" && unzip -q -o runner.aar classes.jar && mv classes.jar runner.jar)
 (cd "$deps" && unzip -q -o monitor.aar classes.jar && mv classes.jar monitor.jar)
-test_cp="$deps/runner.jar:$deps/monitor.jar:$deps/annotation.jar:$deps/junit.jar:$deps/hamcrest.jar"
+test_cp="$deps/runner.jar:$deps/monitor.jar:$deps/annotation.jar:$deps/junit.jar:$deps/hamcrest.jar:$deps/kotlin-stdlib.jar"
 
 javac -source 8 -target 8 -bootclasspath "$platform_jar" -d "$work/app-classes" \
   tests/firebase/MainActivity.java
@@ -66,7 +67,7 @@ javac -source 8 -target 8 -bootclasspath "$platform_jar" -cp "$test_cp" -d "$wor
 "$build_tools/d8" --lib "$platform_jar" --min-api "$min_sdk" --output "$work/test-dex" \
   "$work/test-classes/lab/dobby/firebase/TierATest.class" \
   "$deps/runner.jar" "$deps/monitor.jar" "$deps/annotation.jar" \
-  "$deps/junit.jar" "$deps/hamcrest.jar"
+  "$deps/junit.jar" "$deps/hamcrest.jar" "$deps/kotlin-stdlib.jar"
 
 keystore="$work/debug.keystore"
 keytool -genkeypair -keystore "$keystore" -storepass android -keypass android \

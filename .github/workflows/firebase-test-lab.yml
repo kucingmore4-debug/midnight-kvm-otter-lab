@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       run_test_lab:
-        description: Run on Firebase Test Lab (requires project variable and GCP auth secret/vars)
+        description: Run on Firebase Test Lab via WIF (project midnight-kvm-otter-lab)
         type: boolean
         default: false
       device_model:
@@ -123,9 +123,8 @@ jobs:
     timeout-minutes: 45
     env:
       FIREBASE_PROJECT_ID: ${{ vars.FIREBASE_PROJECT_ID || 'midnight-kvm-otter-lab' }}
-      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT }}
-      HAS_GCP_SA_KEY: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON != '' }}
+      GCP_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER || 'projects/97800140010/locations/global/workloadIdentityPools/github/providers/github' }}
+      GCP_SERVICE_ACCOUNT: ${{ vars.GCP_SERVICE_ACCOUNT || 'ftl-ci@midnight-kvm-otter-lab.iam.gserviceaccount.com' }}
       FIREBASE_RESULTS_BUCKET: ${{ vars.FIREBASE_RESULTS_BUCKET }}
     steps:
       - uses: actions/checkout@v4
@@ -140,34 +139,30 @@ jobs:
             echo "::error::Missing repository variable FIREBASE_PROJECT_ID. See docs/firebase-test-lab.md."
             missing=1
           fi
-          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ "$HAS_GCP_SA_KEY" != "true" ]; then
-            echo "::error::Missing GCP auth: set vars GCP_WORKLOAD_IDENTITY_PROVIDER + GCP_SERVICE_ACCOUNT (preferred), or secret GCP_SERVICE_ACCOUNT_JSON. See docs/firebase-test-lab.md. Never paste credentials in chat."
+          if [ -z "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] || [ -z "$GCP_SERVICE_ACCOUNT" ]; then
+            echo "::error::Missing WIF configuration: GCP_WORKLOAD_IDENTITY_PROVIDER and GCP_SERVICE_ACCOUNT variables (non-secret identifiers). See docs/firebase-test-lab.md."
             missing=1
           fi
-          if [ -n "$GCP_WORKLOAD_IDENTITY_PROVIDER" ] && [ -z "$GCP_SERVICE_ACCOUNT" ]; then
-            echo "::error::GCP_WORKLOAD_IDENTITY_PROVIDER is set but GCP_SERVICE_ACCOUNT variable is missing."
-            missing=1
+          if [ -z "$FIREBASE_RESULTS_BUCKET" ]; then
+            echo "::warning::No results bucket is configured. Bucket creation failed without billing, so this run attempts the Test Lab default bucket with the WIF service account. That may fail if the default bucket requires roles/editor or Blaze/billing; see docs/firebase-test-lab.md."
           fi
           exit $missing
       - name: Authenticate to Google Cloud (Workload Identity Federation)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER != ''
         uses: google-github-actions/auth@v2
         with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
-      - name: Authenticate to Google Cloud (service account key)
-        if: vars.GCP_WORKLOAD_IDENTITY_PROVIDER == ''
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER || 'projects/97800140010/locations/global/workloadIdentityPools/github/providers/github' }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT || 'ftl-ci@midnight-kvm-otter-lab.iam.gserviceaccount.com' }}
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v2
         with:
           project_id: ${{ vars.FIREBASE_PROJECT_ID || 'midnight-kvm-otter-lab' }}
-      - name: List available Test Lab models
+      - name: List and describe available Test Lab models
         run: |
+          set -o pipefail
           gcloud firebase test android models list --project "$FIREBASE_PROJECT_ID" \
             | tee test-lab-models.txt
+          gcloud firebase test android models describe "${{ inputs.device_model }}" \
+            --project "$FIREBASE_PROJECT_ID" | tee -a test-lab-models.txt
       - name: Run instrumentation test on physical arm64 device
         timeout-minutes: 30
         run: |
@@ -178,7 +173,7 @@ jobs:
           if [ -n "$FIREBASE_RESULTS_BUCKET" ]; then
             bucket_args=(--results-bucket "$FIREBASE_RESULTS_BUCKET")
           else
-            echo "::warning::FIREBASE_RESULTS_BUCKET not set; using default bucket, which requires roles/editor. See docs/firebase-test-lab.md for the least-privilege setup."
+            echo "::warning::FIREBASE_RESULTS_BUCKET not set; attempting the Test Lab default bucket. Creating a project bucket failed because billing is absent, and the default bucket may require roles/editor or Blaze/billing. A failure here is a billing/IAM blocker, not a test result."
           fi
           timeout 25m gcloud firebase test android run \
             --project "$FIREBASE_PROJECT_ID" \

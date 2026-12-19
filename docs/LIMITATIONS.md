@@ -21,7 +21,10 @@
   app + instrumentation APKs running the 46 tier A cases on a physical
   arm64 device, owner guide in `docs/firebase-test-lab.md`), but no
   Test Lab run has happened yet, so it is not evidence until the
-  owner configures their project and a run passes. Test Lab itself is
+  a run passes. WIF auth is configured, but creating a results bucket
+  failed without billing, so the programmatic CI path may still need
+  Blaze/billing or the default bucket may reject the service account.
+  Test Lab itself is
   deprecated with execution supported until 2027-09-30.
 - Android 18 is not released at the time of writing, so it is not tested.
   Support is pursued through runtime feature detection.

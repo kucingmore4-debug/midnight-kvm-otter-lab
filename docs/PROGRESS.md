@@ -234,9 +234,9 @@
   arm64-v8a and x86_64 APKs (single ABI, ELF machine, stored entries,
   16 KB load alignment), smoke-tests the instrumentation on the x86_64
   KVM emulator, and only runs Test Lab on manual dispatch when the
-  owner has configured the project variable and GCP auth
-  (Workload Identity Federation preferred, service account key
-  fallback). No credentials are in the repo.
+  dispatched. It authenticates keylessly with Workload Identity
+  Federation; no service account key exists and no credentials are in
+  the repo.
 - Research (`docs/research/firebase-test-lab.md`, accessed
   2026-12-19): Test Lab is deprecated, execution supported until
   2027-09-30, replaced by Developer Device Platform; Spark gives
@@ -246,7 +246,16 @@
   must confirm physical arm64 model/API/ABI before a run, default
   input `shiba`/36 is only a documented example); no 16 KB device is
   documented. Owner steps are in `docs/firebase-test-lab.md`.
-- No Test Lab run has happened yet: physical Android arm64 runtime
-  proof is waiting on service account/auth setup for the owner's
-  Firebase project `midnight-kvm-otter-lab` (Spark, no billing,
-  created 2026-12-19).
+- Owner setup on 2026-12-19: Firebase project
+  `midnight-kvm-otter-lab` (Spark, Analytics off, no billing);
+  testing/toolresults/iamcredentials/sts APIs enabled; service
+  account `ftl-ci@midnight-kvm-otter-lab.iam.gserviceaccount.com`
+  with `roles/cloudtestservice.testAdmin` and
+  `roles/serviceusage.serviceUsageConsumer`; Workload Identity
+  provider
+  `projects/97800140010/locations/global/workloadIdentityPools/github/providers/github`
+  restricted to this repo. Creating results bucket
+  `gs://ftl-results-97800140010` failed because billing is absent, so
+  the CI run must explicitly attempt the Test Lab default bucket and
+  may still be blocked by IAM/billing. No Test Lab run has happened
+  yet, so physical Android arm64 runtime is still unproven.

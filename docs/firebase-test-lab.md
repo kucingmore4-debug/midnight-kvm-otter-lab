@@ -4,10 +4,11 @@ Jalur ini menjalankan 46 tier A test cases yang sama di dalam proses
 app (JNI) pada device fisik arm64 di Firebase Test Lab. Semua sudah
 siap. Project Firebase pemilik sudah dibuat: project ID
 `midnight-kvm-otter-lab`, plan Spark gratis, Analytics mati, tanpa
-billing. Yang belum ada hanya service account/auth untuk CI.
-**Jangan kirim password, token, atau file kredensial lewat chat.**
-Kredensial hanya dimasukkan ke GitHub Secrets/Variables atau terminal
-pemilik sendiri.
+billing. API dan auth CI keyless sudah disetup (detail di bawah),
+tetapi bucket hasil belum bisa dibuat tanpa billing. **Jangan kirim
+password, token, atau file kredensial lewat chat.** Tidak ada service
+account key yang dibuat; workflow memakai Workload Identity
+Federation.
 
 Catatan penting: Firebase Test Lab deprecated dan berhenti
 2027-09-30, digantikan Developer Device Platform. Untuk bukti
@@ -31,47 +32,34 @@ jangka pendek jalur ini sah; detailnya di
 - Smoke x86_64 hanya membuktikan harness-nya bekerja. Itu **bukan**
   bukti runtime arm64.
 
-## Langkah pemilik (sekali saja)
+## Status setup pemilik (sudah dilakukan 2026-12-19)
 
-1. Project sudah dibuat pemilik: **Project ID
-   `midnight-kvm-otter-lab`**, plan Spark gratis (5 test run physical
-   per hari), Analytics mati, tanpa billing. Workflow memakai ID ini
-   sebagai default; variable `FIREBASE_PROJECT_ID` hanya perlu diisi
-   bila project diganti.
-2. Enable API di project itu:
-
-   ```bash
-   gcloud services enable testing.googleapis.com toolresults.googleapis.com \
-     --project <PROJECT_ID>
-   ```
-
-3. Pilih cara auth CI. Yang dianjurkan: **Workload Identity
-   Federation** (tanpa file kunci):
-   - Buat service account, misalnya `dobby-test-lab@<PROJECT_ID>.iam.gserviceaccount.com`.
-   - Buat bucket Cloud Storage sendiri untuk hasil, misalnya
-     `gs://<PROJECT_ID>-test-lab-results`, supaya tidak perlu role
-     Editor yang luas.
-   - Beri service account role `roles/cloudtestservice.testAdmin`
-     dan `roles/firebase.analyticsViewer` di project, plus izin
-     menulis ke bucket hasil.
-   - Buat Workload Identity Pool + provider OIDC untuk GitHub
-     (`https://token.actions.githubusercontent.com`), batasi ke repo
-     `kucingmore4-debug/midnight-kvm-otter-lab`, dan beri principal
-     federasinya `roles/iam.workloadIdentityUser` pada service
-     account di atas.
-   - Di GitHub repo, isi **Variables** (Settings → Secrets and
-     variables → Actions → Variables):
-     - `FIREBASE_PROJECT_ID` = `midnight-kvm-otter-lab` (opsional,
-       sudah jadi default workflow)
-     - `GCP_WORKLOAD_IDENTITY_PROVIDER` = `projects/<PROJECT_NUMBER>/locations/global/workloadIdentityPools/<POOL>/providers/<PROVIDER>`
-     - `GCP_SERVICE_ACCOUNT` = email service account
-     - `FIREBASE_RESULTS_BUCKET` = nama bucket hasil (tanpa `gs://`)
-4. Alternatif cepat (kurang dianjurkan): buat JSON key service
-   account, simpan sebagai GitHub **Secret**
-   `GCP_SERVICE_ACCOUNT_JSON`, dan isi variable
-   `FIREBASE_PROJECT_ID`. Tanpa bucket sendiri, service account butuh
-   `roles/editor` untuk bucket hasil default. Hapus/rotate key setelah
-   selesai. Sekali lagi: jangan tempel isi key di chat.
+- Project ID `midnight-kvm-otter-lab`, Spark gratis, Analytics mati,
+  tanpa billing account.
+- API aktif: `testing.googleapis.com`, `toolresults.googleapis.com`,
+  `iamcredentials.googleapis.com`, `sts.googleapis.com`.
+- Service account `ftl-ci@midnight-kvm-otter-lab.iam.gserviceaccount.com`
+  dengan `roles/cloudtestservice.testAdmin` dan
+  `roles/serviceusage.serviceUsageConsumer`. Tidak ada JSON key.
+- Workload Identity provider
+  `projects/97800140010/locations/global/workloadIdentityPools/github/providers/github`,
+  dibatasi ke repo `kucingmore4-debug/midnight-kvm-otter-lab`, dengan
+  binding `roles/iam.workloadIdentityUser` ke service account di atas.
+- Workflow memakai project/provider/service account itu sebagai
+  default non-secret. Variable GitHub hanya diperlukan untuk
+  mengganti nilai: `FIREBASE_PROJECT_ID`,
+  `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_SERVICE_ACCOUNT`, dan
+  `FIREBASE_RESULTS_BUCKET` bila bucket tersedia.
+- Bucket hasil `gs://ftl-results-97800140010` **gagal dibuat** karena
+  billing account tidak ada. Jadi jalur CI programmatic belum tentu
+  gratis penuh walaupun kuota Spark ada: workflow akan mencoba bucket
+  default Test Lab dengan service account WIF, tetapi dokumentasi
+  resmi mensyaratkan `roles/editor` untuk bucket default. Bila run
+  gagal di tahap bucket/IAM, pilihan berikutnya adalah keputusan
+  pemilik untuk mengaktifkan Blaze/billing lalu membuat bucket hasil
+  sendiri dan mengisi `FIREBASE_RESULTS_BUCKET`, atau menjalankan
+  test dari Firebase Console. Jangan menganggap kegagalan bucket
+  sebagai hasil test.
 
 ## Verifikasi device sebelum run pertama
 
@@ -79,8 +67,8 @@ Katalog device berubah-ubah; jangan percaya default membabi buta.
 Dari terminal pemilik yang sudah login `gcloud`:
 
 ```bash
-gcloud firebase test android models list --project <PROJECT_ID>
-gcloud firebase test android models describe shiba --project <PROJECT_ID>
+gcloud firebase test android models list --project midnight-kvm-otter-lab
+gcloud firebase test android models describe shiba --project midnight-kvm-otter-lab
 ```
 
 Pastikan output `describe` menunjukkan device physical, ABI arm64,
@@ -103,7 +91,7 @@ Manual dari terminal pemilik, memakai APK dari artifact workflow:
 
 ```bash
 gcloud firebase test android run \
-  --project <PROJECT_ID> \
+  --project midnight-kvm-otter-lab \
   --type instrumentation \
   --app dobby-firebase-app-arm64-v8a.apk \
   --test dobby-firebase-test-arm64-v8a.apk \
@@ -111,7 +99,7 @@ gcloud firebase test android run \
   --timeout 10m \
   --num-flaky-test-attempts 0 \
   --no-auto-google-login \
-  --results-bucket <BUCKET> \
+  # tambahkan --results-bucket <BUCKET> hanya bila bucket sudah ada \
   --results-dir dobby-arm64-$(date +%s)
 ```
 
@@ -132,12 +120,16 @@ gcloud firebase test android run \
 
 ## Kuota dan biaya
 
-- Spark: gratis, 5 run physical + 10 run virtual per hari per
-  project. Matrix multi-device dan rerun flaky menghabiskan kuota
+- Spark: kuota test-nya 5 run physical + 10 run virtual per hari per
+  project, tetapi itu tidak otomatis berarti jalur `gcloud`/CI gratis
+  penuh: pembuatan bucket hasil di project ini gagal tanpa billing,
+  dan bucket default mungkin butuh role yang tidak dimiliki service
+  account CI. Matrix multi-device dan rerun flaky menghabiskan kuota
   lebih cepat; workflow ini sengaja satu device, tanpa rerun.
 - Blaze: 30 menit physical + 60 menit virtual gratis per hari, lalu
   $5/jam physical dan $1/jam virtual, dihitung per menit eksekusi
   test saja. Bucket hasil sendiri juga kena biaya storage kecil.
-- Matikan risiko biaya: tetap di Spark untuk bukti ini, atau di Blaze
-  pasang budget alert dan hapus billing account/project setelah
-  selesai. Jangan upgrade plan hanya untuk satu run.
+- Matikan risiko biaya: jangan aktifkan Blaze/billing tanpa keputusan
+  eksplisit pemilik. Bila akhirnya diaktifkan hanya untuk bucket,
+  pasang budget alert, pakai satu device tanpa rerun, lalu pertimbangkan
+  melepas billing account setelah bukti didapat.
